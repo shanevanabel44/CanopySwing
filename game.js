@@ -8,8 +8,8 @@
   const FIXED_DT = 1 / 120;
 
   const GRAVITY = 880;
-  const BASE_SPEED_START = 232;
-  const BASE_SPEED_MAX = 305;
+  const BASE_SPEED_START = 176;
+  const BASE_SPEED_MAX = 365;
   const TREE_WIDTH = 82;
 
   const STORAGE_BEST_KEY = "canopy_swing_best_v1";
@@ -244,7 +244,8 @@
   }
 
   function getBaseSpeed() {
-    const raw = Math.min(BASE_SPEED_MAX, BASE_SPEED_START + state.score * 2.1);
+    const accel = state.score * 4.2 + Math.pow(Math.max(0, state.score - 15), 1.15) * 1.1;
+    const raw = Math.min(BASE_SPEED_MAX, BASE_SPEED_START + accel);
     return raw * state.loadout.stats.speedMult;
   }
 
@@ -449,7 +450,7 @@
     if (state.bananas.length > 20) {
       state.bananas = state.bananas.filter((b) => b.x > cullX && !b.collected);
     }
-    if (state.frogs.length > 18) {
+    if (state.frogs.length > 28) {
       state.frogs = state.frogs.filter((f) => f.x > cullX && f.alive);
     }
     if (state.speedRings.length > 12) {
@@ -491,30 +492,62 @@
     addAnchor(corridorMid1, 50 + Math.random() * 22);
     addAnchor(corridorMid2, 48 + Math.random() * 24);
 
-    // Spawn an Evil Tree Frog between the trees! (Guaranteed on corridor 1 so action starts fast)
-    const shouldSpawnFrog = state.treesSpawned === 1 || Math.random() < 0.78;
+    // Escalating Evil Tree Frog spawns as you progress!
+    // Warm-up early (0-1 frogs), ramping up to 2-3 staggered frogs per corridor at higher scores.
+    const tier = Math.max(state.treesSpawned, Math.floor(state.score * 0.85) + 1);
+    let frogCount = 0;
+    if (state.treesSpawned === 1) {
+      frogCount = 0; // Calm opening corridor to settle into swinging!
+    } else if (state.treesSpawned === 2) {
+      frogCount = 1; // Friendly first target frog
+    } else if (tier <= 6) {
+      frogCount = Math.random() < 0.78 ? 1 : 0;
+    } else if (tier <= 12) {
+      frogCount = Math.random() < 0.38 ? 2 : 1;
+    } else if (tier <= 20) {
+      const r = Math.random();
+      frogCount = r < 0.22 ? 3 : r < 0.8 ? 2 : 1;
+    } else {
+      frogCount = Math.random() < 0.55 ? 3 : 2;
+    }
+
     let frogY = null;
-    if (shouldSpawnFrog) {
+    const usedYs = [];
+    const corridorW = corridorEnd - corridorStart;
+    const spitterChance = tier < 4 ? 0 : Math.min(0.45, 0.2 + (tier - 4) * 0.015);
+    const tempoScale = Math.min(1.45, 1 + tier * 0.016);
+
+    for (let fIdx = 0; fIdx < frogCount; fIdx++) {
       const roll = Math.random();
       const kind =
-        state.treesSpawned >= 3 && roll < 0.34
+        roll < spitterChance
           ? "spitter"
-          : roll < 0.67
+          : roll < spitterChance + (1 - spitterChance) * 0.52
           ? "clinger"
           : "hopper";
 
-      const baseY = Math.max(175, Math.min(GROUND_Y - 135, gapY + (Math.random() * 2 - 1) * 85));
-      frogY = baseY;
+      // Stagger frogs horizontally across the open corridor and separate vertically
+      const frac = frogCount === 1 ? 0.5 : (fIdx + 0.5) / frogCount;
+      const fx = corridorStart + corridorW * frac + (Math.random() * 2 - 1) * (frogCount === 1 ? 30 : 16);
+
+      let baseY = Math.max(175, Math.min(GROUND_Y - 135, gapY + (Math.random() * 2 - 1) * 115));
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (usedYs.every((uy) => Math.abs(uy - baseY) > 82)) break;
+        baseY = 175 + Math.random() * (GROUND_Y - 310);
+      }
+      usedYs.push(baseY);
+      if (frogY === null) frogY = baseY;
+
       state.frogs.push({
         id: nextId++,
-        x: corridorMid + (Math.random() * 2 - 1) * 32,
+        x: fx,
         y: baseY,
         baseY,
         kind,
         phase: Math.random() * Math.PI * 2,
-        amp: kind === "hopper" ? 68 + Math.random() * 26 : kind === "clinger" ? 36 + Math.random() * 18 : 10,
-        speed: kind === "hopper" ? 2.8 + Math.random() * 0.8 : 2.1,
-        spitCooldown: 1.0 + Math.random() * 0.8,
+        amp: kind === "hopper" ? 62 + Math.random() * 26 : kind === "clinger" ? 34 + Math.random() * 18 : 10,
+        speed: (kind === "hopper" ? 2.6 + Math.random() * 0.7 : 2.0) * tempoScale,
+        spitCooldown: Math.max(0.75, 1.35 - tier * 0.02) + Math.random() * 0.6,
         charging: 0,
         alive: true,
       });
@@ -1473,10 +1506,7 @@
     const desiredAim = computeAimAngle(state.aim.hasPointer);
     m.aimAngle += (desiredAim - m.aimAngle) * Math.min(1, dt * 16);
 
-    // Rapid fire while shoot button/key is held
-    if (state.shootHeld && state.shootCooldown <= 0) {
-      fireGun(state.aim.hasPointer);
-    }
+    // Semi-auto shooting only: holding F / Click never auto rapid-fires
 
     // Speed Boost meter & timers
     if (state.boost.ringTimer > 0) {
@@ -1578,23 +1608,23 @@
         let tx = ry; // Forward right-and-up swing tangent in +y down coords
         let ty = -rx;
 
-        // Rhythmic monkey swing pump scaled by equipped Skin & Armor Swing Strength!
+        // Rhythmic monkey swing pump scaled by current cruise speed & Swing Strength!
         const swingAngle = Math.atan2(dx, dy);
         const vt = m.vx * tx + m.vy * ty;
         const strength = state.loadout.stats.swingStrength;
-        const minVt = Math.max(effectiveSpeed * 1.16, 298 * Math.min(1.25, strength));
+        const minVt = effectiveSpeed * 1.15 * Math.min(1.22, strength);
         if (vt < minVt) {
-          const pumpAccel = (isBoosting ? 1350 : 820) * strength;
+          const pumpAccel = (isBoosting ? 1350 : 780) * strength;
           m.vx += tx * pumpAccel * dt;
           m.vy += ty * pumpAccel * dt;
-        } else if (Math.abs(swingAngle) < 0.58 && vt < (isBoosting ? 640 : 465 * strength)) {
+        } else if (Math.abs(swingAngle) < 0.58 && vt < effectiveSpeed * (isBoosting ? 2.15 : 1.75) * strength) {
           // Subtle extra kick through the bottom of the arc
-          m.vx += tx * 165 * strength * dt;
-          m.vy += ty * 165 * strength * dt;
+          m.vx += tx * 155 * strength * dt;
+          m.vy += ty * 155 * strength * dt;
         }
 
-        // Cap extreme tangential speed
-        const maxVt = isBoosting ? 680 : 535;
+        // Cap extreme tangential speed proportionally to current speed tier
+        const maxVt = Math.max(440, effectiveSpeed * (isBoosting ? 2.25 : 1.95));
         const newVt = m.vx * tx + m.vy * ty;
         if (newVt > maxVt) {
           const excess = newVt - maxVt;
@@ -2144,7 +2174,6 @@
     } else if (e.code === "KeyF" || e.code === "KeyJ" || e.code === "KeyZ" || e.code === "Enter") {
       if (state.mode === "PLAYING") {
         e.preventDefault();
-        state.shootHeld = true;
         if (!e.repeat) fireGun(false);
       }
     } else if (
