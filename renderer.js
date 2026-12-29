@@ -448,12 +448,12 @@ class JungleRenderer {
       this._roundRect(ctx, x - 6, topH - 22, w + 12, 22, 10);
       ctx.fill();
 
-      // Lush overlapping canopy foliage along the bottom lip of top tree
+      // Lush overlapping canopy foliage aligned cleanly with the solid branch cap hitbox
       const puffs = 5;
       for (let i = 0; i < puffs; i++) {
-        const px = x - 8 + ((w + 16) * i) / (puffs - 1);
-        const py = topH - 12 + Math.sin(i * 1.7 + tree.seed) * 5;
-        const pr = 17 + (i % 2) * 5;
+        const px = x - 3 + ((w + 6) * i) / (puffs - 1);
+        const py = topH - 16 + Math.sin(i * 1.7 + tree.seed) * 3;
+        const pr = 13 + (i % 2) * 3.5;
         ctx.fillStyle = i % 2 === 0 ? "#1e6339" : "#2b7e46";
         ctx.beginPath();
         ctx.arc(px, py, pr, 0, Math.PI * 2);
@@ -462,7 +462,7 @@ class JungleRenderer {
         // Highlight leaf rim
         ctx.fillStyle = "#52b665";
         ctx.beginPath();
-        ctx.arc(px + 2, py + 3, pr * 0.56, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.arc(px + 2, py + 2.5, pr * 0.56, 0.1 * Math.PI, 0.9 * Math.PI);
         ctx.fill();
       }
 

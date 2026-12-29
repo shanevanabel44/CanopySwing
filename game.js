@@ -4,7 +4,7 @@
   const WORLD_H = 640;
   const GROUND_Y = 588;
   const CEILING_Y = 28;
-  const MONKEY_RADIUS = 14;
+  const MONKEY_RADIUS = 16;
   const FIXED_DT = 1 / 120;
 
   const GRAVITY = 880;
@@ -253,7 +253,7 @@
   }
 
   function getTreeSpacing() {
-    return Math.max(326, 366 - state.score * 1.1);
+    return Math.max(385, 435 - state.score * 1.0);
   }
 
   function resetWorld(keepReady = true) {
@@ -395,19 +395,6 @@
 
     if (popupText) {
       addPopup(popupX, popupY, popupText, popupColor, 22);
-    }
-
-    // Auto-regenerating Armor Shield (Cyber-Aegis / Golden Titan)
-    const regenEvery = state.loadout.stats.shieldRegenEvery;
-    if (regenEvery > 0 && state.monkey.armorShields < state.loadout.stats.maxShields) {
-      state.pointsSinceRegen += delta;
-      if (state.pointsSinceRegen >= regenEvery) {
-        state.pointsSinceRegen = 0;
-        state.monkey.armorShields += 1;
-        updateCoinAndArmorHud();
-        audio.playPurchase();
-        addPopup(state.monkey.x, state.monkey.y - 42, "🛡️ SHIELD RECHARGED!", "#74f7ff", 19);
-      }
     }
 
     // Progress time-of-day jungle biome every 10 points!
@@ -647,8 +634,8 @@
     state.boost.active = false;
     state.boost.ringTimer = 0;
 
-    // Jetpack Joyride style safety ejection with brief invulnerability!
-    state.monkey.invulnTimer = 1.45;
+    // Jetpack Joyride style safety ejection with tight recovery grace!
+    state.monkey.invulnTimer = 0.82;
     state.shakeTime = 0.24;
     state.flashAlpha = 0.36;
 
@@ -1197,10 +1184,10 @@
       return;
     }
 
-    // Equipped Armor Shields absorb fatal hits!
+    // Equipped Armor Shields absorb fatal hits (no regen, tight recovery grace!)
     if (state.monkey.armorShields > 0) {
       state.monkey.armorShields -= 1;
-      state.monkey.invulnTimer = 1.35 + state.loadout.stats.invulnBonus;
+      state.monkey.invulnTimer = 0.72 + state.loadout.stats.invulnBonus;
       state.shakeTime = 0.22;
       state.flashAlpha = 0.3;
 
@@ -1215,14 +1202,16 @@
 
       updateCoinAndArmorHud();
       audio.playArmorBlock();
-      addPopup(state.monkey.x, state.monkey.y - 38, "🛡️ ARMOR BLOCKED!", "#74f7ff", 21);
+      addPopup(state.monkey.x, state.monkey.y - 38, "🛡️ SHIELD BROKEN!", "#74f7ff", 21);
       spawnBoostBurst(state.monkey.x, state.monkey.y, 16);
 
-      // Thorny armor shockwave blasts nearby frogs into ragdolls!
-      for (const f of state.frogs) {
-        if (!f.alive) continue;
-        if (Math.hypot(f.x - state.monkey.x, f.y - state.monkey.y) < 135) {
-          blastFrog(f, true, 420, -220);
+      // Thorny armor shockwave blasts nearby frogs into ragdolls (Knight / Cyber / Titan)
+      if (state.loadout.stats.thorns) {
+        for (const f of state.frogs) {
+          if (!f.alive) continue;
+          if (Math.hypot(f.x - state.monkey.x, f.y - state.monkey.y) < 135) {
+            blastFrog(f, true, 420, -220);
+          }
         }
       }
       return;
@@ -1696,30 +1685,18 @@
       }
     }
 
-    // Check Tree Collisions & Scoring
+    // Check Tree Collisions & Scoring (crisp hitboxes matching visible bark & branch caps!)
     for (const tree of state.trees) {
       const topH = tree.gapY - tree.gapH / 2;
       const botY = tree.gapY + tree.gapH / 2;
 
-      // Slightly inset hitboxes for super-fair organic feel
-      const hitTop = circleIntersectsRect(
-        m.x,
-        m.y,
-        MONKEY_RADIUS,
-        tree.x + 5,
-        -60,
-        tree.width - 10,
-        topH + 55
-      );
-      const hitBot = circleIntersectsRect(
-        m.x,
-        m.y,
-        MONKEY_RADIUS,
-        tree.x + 5,
-        botY + 5,
-        tree.width - 10,
-        GROUND_Y - botY
-      );
+      const hitTop =
+        circleIntersectsRect(m.x, m.y, MONKEY_RADIUS, tree.x, -80, tree.width, topH + 80) ||
+        circleIntersectsRect(m.x, m.y, MONKEY_RADIUS, tree.x - 6, topH - 22, tree.width + 12, 23);
+
+      const hitBot =
+        circleIntersectsRect(m.x, m.y, MONKEY_RADIUS, tree.x, botY + 20, tree.width, GROUND_Y - (botY + 20)) ||
+        circleIntersectsRect(m.x, m.y, MONKEY_RADIUS, tree.x - 7, botY - 1, tree.width + 14, 24);
 
       if (hitTop || hitBot) {
         triggerCrash(hitTop ? "top" : "bot");
@@ -1873,13 +1850,15 @@
         continue;
       }
 
-      // Stop bullet on solid tree trunks (Dragon rockets explode on bark too!)
+      // Stop bullet on solid tree trunks & caps (Dragon rockets explode on bark too!)
       for (const tree of state.trees) {
         const topH = tree.gapY - tree.gapH / 2;
         const botY = tree.gapY + tree.gapH / 2;
         if (
-          circleIntersectsRect(b.x, b.y, 4, tree.x + 4, -60, tree.width - 8, topH + 56) ||
-          circleIntersectsRect(b.x, b.y, 4, tree.x + 4, botY + 4, tree.width - 8, GROUND_Y - botY)
+          circleIntersectsRect(b.x, b.y, 4, tree.x, -80, tree.width, topH + 80) ||
+          circleIntersectsRect(b.x, b.y, 4, tree.x - 6, topH - 22, tree.width + 12, 23) ||
+          circleIntersectsRect(b.x, b.y, 4, tree.x, botY + 20, tree.width, GROUND_Y - (botY + 20)) ||
+          circleIntersectsRect(b.x, b.y, 4, tree.x - 7, botY - 1, tree.width + 14, 24)
         ) {
           if (b.explosive > 0) {
             triggerDragonSplash(b.x, b.y, b.explosive, b.knockback || 1.8);
