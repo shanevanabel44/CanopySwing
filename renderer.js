@@ -1214,7 +1214,8 @@ class JungleRenderer {
 
   _drawFlightTransition(ctx, W, H, state) {
     const tr = state.flightTransition;
-    const progress = 1 - Math.max(0, tr.timer) / tr.duration; // 0 -> 1 over 2.0s
+    const progress = 1 - Math.max(0, tr.timer) / tr.duration; // 0 -> 1
+    const isExit = tr.kind === "exit";
     const mx = state.monkey.x - state.cameraX;
     const my = state.monkey.y;
 
@@ -1223,17 +1224,17 @@ class JungleRenderer {
     ctx.save();
     const vig = ctx.createRadialGradient(mx, my, 55, mx, my, W * 0.72);
     vig.addColorStop(0, "rgba(10, 42, 54, 0)");
-    vig.addColorStop(1, `rgba(4, 18, 28, ${0.52 * env})`);
+    vig.addColorStop(1, isExit ? `rgba(38, 14, 6, ${0.48 * env})` : `rgba(4, 18, 28, ${0.52 * env})`);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
 
-    // Converging energy rings assembling the jetpack!
+    // Converging rings on enter, expanding shatter rings on exit!
     for (let i = 0; i < 3; i++) {
       const p = (progress * 2.2 + i * 0.33) % 1;
-      const r = lerp(125, 26, p);
-      ctx.strokeStyle = i % 2 === 0
-        ? `rgba(110, 248, 255, ${(1 - p) * 0.85})`
-        : `rgba(255, 224, 92, ${(1 - p) * 0.85})`;
+      const r = isExit ? lerp(24, 130, p) : lerp(125, 26, p);
+      ctx.strokeStyle = isExit
+        ? (i % 2 === 0 ? `rgba(255, 140, 56, ${(1 - p) * 0.85})` : `rgba(120, 238, 138, ${(1 - p) * 0.85})`)
+        : (i % 2 === 0 ? `rgba(110, 248, 255, ${(1 - p) * 0.85})` : `rgba(255, 224, 92, ${(1 - p) * 0.85})`);
       ctx.lineWidth = 3.5;
       ctx.setLineDash([14, 10]);
       ctx.lineDashOffset = -state.time * 120 * (i % 2 === 0 ? 1 : -1);
@@ -1243,8 +1244,8 @@ class JungleRenderer {
     }
     ctx.setLineDash([]);
 
-    // Transformation flash burst right at ignition (progress > 0.78)
-    if (progress > 0.78) {
+    // Transformation flash burst
+    if (!isExit && progress > 0.78) {
       const flash = Math.sin(((progress - 0.78) / 0.22) * Math.PI);
       const glow = ctx.createRadialGradient(mx, my, 6, mx, my, 110 * flash + 25);
       glow.addColorStop(0, `rgba(255, 255, 255, ${0.75 * flash})`);
@@ -1256,12 +1257,14 @@ class JungleRenderer {
       ctx.fill();
     }
 
-    // Center cinematic status banner + 2s charge bar
-    const label = progress < 0.42
-      ? "✈️ FLIGHT PORTAL ENGAGED"
-      : progress < 0.8
-      ? "⚡ ASSEMBLING JETPACK..."
-      : "🔥 IGNITION! HOLD SPACE TO FLY";
+    // Center cinematic status banner + live buffer bar
+    const label = isExit
+      ? (progress < 0.55 ? "💥 JETPACK EJECTING!" : "🌿 BACK TO VINES — READY!")
+      : (progress < 0.42
+        ? "✈️ FLIGHT PORTAL ENGAGED"
+        : progress < 0.8
+        ? "⚡ ASSEMBLING JETPACK..."
+        : "🔥 IGNITION! HOLD SPACE TO FLY");
     const bx = W * 0.5;
     const by = H * 0.29;
 
@@ -1270,7 +1273,9 @@ class JungleRenderer {
     ctx.font = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.fillStyle = "rgba(6, 20, 26, 0.82)";
     ctx.fillText(label, bx + 2, by + 2);
-    ctx.fillStyle = progress >= 0.8 ? "#ffe675" : "#8bfaff";
+    ctx.fillStyle = isExit
+      ? (progress >= 0.55 ? "#96f79c" : "#ffba66")
+      : (progress >= 0.8 ? "#ffe675" : "#8bfaff");
     ctx.fillText(label, bx, by);
 
     // Progress bar underneath banner
@@ -1281,8 +1286,13 @@ class JungleRenderer {
     ctx.fill();
 
     const barGrad = ctx.createLinearGradient(bx - barW / 2, 0, bx + barW / 2, 0);
-    barGrad.addColorStop(0, "#6ef8ff");
-    barGrad.addColorStop(1, "#ffe066");
+    if (isExit) {
+      barGrad.addColorStop(0, "#ff7c38");
+      barGrad.addColorStop(1, "#6be081");
+    } else {
+      barGrad.addColorStop(0, "#6ef8ff");
+      barGrad.addColorStop(1, "#ffe066");
+    }
     ctx.fillStyle = barGrad;
     this._roundRect(ctx, bx - barW / 2, by + 18, barW * Math.min(1, progress), barH, 4);
     ctx.fill();
@@ -1395,8 +1405,18 @@ class JungleRenderer {
     const transitionProg = flightTransition && flightTransition.active
       ? 1 - Math.max(0, flightTransition.timer) / flightTransition.duration
       : 0;
-    const showJetpack = !isDead && (isFlightMode || (flightTransition && flightTransition.active && transitionProg > 0.28));
-    const jetpackScale = isFlightMode ? 1 : Math.min(1, Math.max(0, (transitionProg - 0.28) / 0.45));
+    const isExitTrans = flightTransition && flightTransition.active && flightTransition.kind === "exit";
+    const isEnterTrans = flightTransition && flightTransition.active && flightTransition.kind !== "exit";
+    const showJetpack = !isDead && (
+      isFlightMode ||
+      (isEnterTrans && transitionProg > 0.28) ||
+      (isExitTrans && transitionProg < 0.65)
+    );
+    const jetpackScale = isFlightMode
+      ? 1
+      : isExitTrans
+      ? Math.max(0, 1 - transitionProg / 0.65)
+      : Math.min(1, Math.max(0, (transitionProg - 0.28) / 0.45));
 
     const wingSpread = isDead
       ? 0.3

@@ -117,6 +117,7 @@
 
     flightTransition: {
       active: false,
+      kind: "enter", // "enter" (2s into flight) | "exit" (1s back to swing)
       timer: 0,
       duration: 2.0,
     },
@@ -283,6 +284,7 @@
     state.flightMode = false;
     state.flightTransition = {
       active: false,
+      kind: "enter",
       timer: 0,
       duration: 2.0,
     };
@@ -660,6 +662,7 @@
     state.waitingForRelease = false;
     state.flightTransition = {
       active: true,
+      kind: "enter",
       timer: 2.0,
       duration: 2.0,
     };
@@ -670,8 +673,22 @@
   }
 
   function finishFlightTransition() {
+    const wasExit = state.flightTransition.kind === "exit";
     state.flightTransition.active = false;
     state.flightTransition.timer = 0;
+
+    if (wasExit) {
+      // Smoothly back into Swing Mode with short recovery grace!
+      state.flightMode = false;
+      state.monkey.invulnTimer = Math.max(state.monkey.invulnTimer, 0.65);
+      state.monkey.vx = getBaseSpeed();
+      state.monkey.vy = -120;
+      updateFlightHud();
+      updateBoostHud();
+      addPopup(state.monkey.x, state.monkey.y - 34, "🌿 BACK TO VINES!", "#96f79c", 21);
+      return;
+    }
+
     state.flightMode = true;
     state.boost.ringTimer = Math.max(state.boost.ringTimer, 0.75);
     state.monkey.vx = getBaseSpeed() * 1.38;
@@ -691,26 +708,31 @@
     state.boost.active = false;
     state.boost.ringTimer = 0;
 
-    // Jetpack Joyride style safety ejection with tight recovery grace!
-    state.monkey.invulnTimer = 0.82;
+    // 1.0-second slow-motion ejection buffer back into Vine Swinging!
+    state.flightTransition = {
+      active: true,
+      kind: "exit",
+      timer: 1.0,
+      duration: 1.0,
+    };
+    state.monkey.invulnTimer = 1.65;
     state.shakeTime = 0.24;
     state.flashAlpha = 0.36;
 
-    // Safe vertical bounce back toward playable altitude
+    // Safe vertical bounce away from ground or tree edge
     if (crashContext === "ground") {
-      state.monkey.y = GROUND_Y - MONKEY_RADIUS - 14;
-      state.monkey.vy = -290;
+      state.monkey.y = GROUND_Y - MONKEY_RADIUS - 18;
+      state.monkey.vy = -240;
     } else if (crashContext === "top") {
       state.monkey.vy = 135;
     } else {
-      state.monkey.vy = -210;
+      state.monkey.vy = -180;
     }
     state.monkey.vx = Math.max(getBaseSpeed(), state.monkey.vx * 0.88);
 
     updateFlightHud();
     updateBoostHud();
     audio.playFlightEject();
-    addPopup(state.monkey.x, state.monkey.y - 36, "💥 EJECTED! BACK TO VINES", "#ffe675", 20);
 
     // Dramatic jetpack debris & cyan shield shatter burst!
     spawnBoostBurst(state.monkey.x, state.monkey.y, 20);
@@ -724,7 +746,7 @@
       size: 22,
       rot: 0,
       vrot: 0,
-      color: "#6ef8ff",
+      color: "#ff9b38",
       life: 0.36,
       maxLife: 0.36,
     });
@@ -1518,7 +1540,10 @@
     const desiredAim = computeAimAngle(state.aim.hasPointer);
     m.aimAngle += (desiredAim - m.aimAngle) * Math.min(1, dt * 16);
 
-    // Semi-auto shooting only: holding F / Click never auto rapid-fires
+    // Full-auto firing ONLY when Twin Coconut SMG (autoFire: true) is equipped!
+    if (state.shootHeld && state.loadout.gun.stats.autoFire && state.shootCooldown <= 0) {
+      fireGun(state.aim.hasPointer);
+    }
 
     // Speed Boost meter & timers
     if (state.boost.ringTimer > 0) {
@@ -2190,6 +2215,7 @@
     } else if (e.code === "KeyF" || e.code === "KeyJ" || e.code === "KeyZ" || e.code === "Enter") {
       if (state.mode === "PLAYING") {
         e.preventDefault();
+        state.shootHeld = true;
         if (!e.repeat) fireGun(false);
       }
     } else if (
