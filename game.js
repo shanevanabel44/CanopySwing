@@ -492,37 +492,37 @@
     addAnchor(corridorMid1, 50 + Math.random() * 22);
     addAnchor(corridorMid2, 48 + Math.random() * 24);
 
-    // Escalating Evil Tree Frog spawns as you progress!
-    // Warm-up early (0-1 frogs), ramping up to 2-3 staggered frogs per corridor at higher scores.
-    const tier = Math.max(state.treesSpawned, Math.floor(state.score * 0.85) + 1);
+    // Gentle, distance-based Evil Tree Frog ramp (never floods early corridors!)
+    const n = state.treesSpawned;
     let frogCount = 0;
-    if (state.treesSpawned === 1) {
-      frogCount = 0; // Calm opening corridor to settle into swinging!
-    } else if (state.treesSpawned === 2) {
-      frogCount = 1; // Friendly first target frog
-    } else if (tier <= 6) {
+    if (n <= 2) {
+      frogCount = 0; // Calm opening trees to get into your swing rhythm
+    } else if (n === 3) {
+      frogCount = 1; // First starter frog
+    } else if (n <= 10) {
+      frogCount = Math.random() < 0.55 ? 1 : 0;
+    } else if (n <= 18) {
       frogCount = Math.random() < 0.78 ? 1 : 0;
-    } else if (tier <= 12) {
-      frogCount = Math.random() < 0.38 ? 2 : 1;
-    } else if (tier <= 20) {
-      const r = Math.random();
-      frogCount = r < 0.22 ? 3 : r < 0.8 ? 2 : 1;
+    } else if (n <= 28) {
+      frogCount = Math.random() < 0.25 ? 2 : 1;
+    } else if (n <= 40) {
+      frogCount = Math.random() < 0.55 ? 2 : 1;
     } else {
-      frogCount = Math.random() < 0.55 ? 3 : 2;
+      frogCount = Math.random() < 0.3 ? 3 : 2;
     }
 
     let frogY = null;
     const usedYs = [];
     const corridorW = corridorEnd - corridorStart;
-    const spitterChance = tier < 4 ? 0 : Math.min(0.45, 0.2 + (tier - 4) * 0.015);
-    const tempoScale = Math.min(1.45, 1 + tier * 0.016);
+    const spitterChance = n < 9 ? 0 : Math.min(0.38, 0.16 + (n - 9) * 0.008);
+    const tempoScale = Math.min(1.32, 1 + Math.max(0, n - 5) * 0.008);
 
     for (let fIdx = 0; fIdx < frogCount; fIdx++) {
       const roll = Math.random();
       const kind =
         roll < spitterChance
           ? "spitter"
-          : roll < spitterChance + (1 - spitterChance) * 0.52
+          : roll < spitterChance + (1 - spitterChance) * 0.54
           ? "clinger"
           : "hopper";
 
@@ -545,9 +545,9 @@
         baseY,
         kind,
         phase: Math.random() * Math.PI * 2,
-        amp: kind === "hopper" ? 62 + Math.random() * 26 : kind === "clinger" ? 34 + Math.random() * 18 : 10,
-        speed: (kind === "hopper" ? 2.6 + Math.random() * 0.7 : 2.0) * tempoScale,
-        spitCooldown: Math.max(0.75, 1.35 - tier * 0.02) + Math.random() * 0.6,
+        amp: kind === "hopper" ? 60 + Math.random() * 24 : kind === "clinger" ? 32 + Math.random() * 16 : 10,
+        speed: (kind === "hopper" ? 2.5 + Math.random() * 0.65 : 1.95) * tempoScale,
+        spitCooldown: Math.max(1.05, 1.65 - n * 0.012) + Math.random() * 0.65,
         charging: 0,
         alive: true,
       });
