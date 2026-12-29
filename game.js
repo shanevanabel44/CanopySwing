@@ -1197,10 +1197,13 @@
       m.vx = Math.max(m.vx, getBaseSpeed() * 1.04);
     }
 
-    // Keep launch velocity energetic & fair
+    // Keep launch velocity energetic & controlled (prevents high-speed ceiling catapult!)
     const base = getBaseSpeed();
-    m.vx = Math.max(base * 0.88, Math.min(base * 1.52, m.vx));
-    m.vy = Math.max(-475, Math.min(430, m.vy));
+    const speedRatio = Math.max(1, base / BASE_SPEED_START);
+    const maxUpVy = -Math.min(500, 405 * Math.pow(speedRatio, 0.28));
+    const maxDownVy = 430 * Math.pow(speedRatio, 0.45);
+    m.vx = Math.max(base * 0.88, Math.min(base * 1.48, m.vx));
+    m.vy = Math.max(maxUpVy, Math.min(maxDownVy, m.vy));
 
     const speedFactor = Math.min(1, Math.hypot(m.vx, m.vy) / 480);
     audio.playRelease(speedFactor);
@@ -1523,6 +1526,8 @@
       state.boost.charge = Math.min(100, state.boost.charge + 4.5 * state.loadout.stats.boostChargeMult * dt);
     }
     const isBoosting = state.boost.active || state.boost.ringTimer > 0;
+    const speedRatio = Math.max(1, baseSpeed / BASE_SPEED_START);
+    const dynamicGravity = GRAVITY * Math.pow(speedRatio, 1.2);
 
     const effectiveSpeed = isBoosting
       ? baseSpeed * 1.98
@@ -1549,9 +1554,12 @@
 
     if (state.flightMode) {
       // === GEOMETRY DASH SHIP / JETPACK JOYRIDE FLIGHT PHYSICS ===
-      // Hold SPACE (or touch) -> Jet Thrust UP! Release -> Crisp Gravity pulls DOWN!
+      // Hold SPACE (or touch) -> Jet Thrust UP! Release -> Gravity scales cleanly with speed!
+      const flightThrust = 1480 * Math.pow(speedRatio, 0.82);
+      const flightGrav = 1180 * Math.pow(speedRatio, 1.05);
+      const flightMaxVy = 360 * Math.pow(speedRatio, 0.45);
       if (state.inputHeld) {
-        m.vy -= 1480 * dt;
+        m.vy -= flightThrust * dt;
         // Jetpack exhaust flame embers streaming downward-left
         if (Math.random() < 0.65) {
           state.particles.push({
@@ -1569,11 +1577,11 @@
           });
         }
       } else {
-        m.vy += 1180 * dt;
+        m.vy += flightGrav * dt;
       }
 
       // Smooth controllable vertical speed cap (classic GD ship / Jetpack Joyride precision!)
-      m.vy = Math.max(-360, Math.min(360, m.vy));
+      m.vy = Math.max(-flightMaxVy, Math.min(flightMaxVy, m.vy));
       m.vx += (effectiveSpeed - m.vx) * 5.2 * dt;
 
       m.x += m.vx * dt;
@@ -1596,8 +1604,8 @@
         const ax = v.anchor.x;
         const ay = v.anchor.y;
 
-        // Apply gravity (lighter during speed boost for silky supersonic swings)
-        m.vy += (isBoosting ? GRAVITY * 0.55 : GRAVITY) * dt;
+        // Apply speed-scaled gravity (lighter during speed boost for silky supersonic swings)
+        m.vy += (isBoosting ? dynamicGravity * 0.55 : dynamicGravity) * dt;
 
         // Compute current radial & forward tangent vectors
         let dx = m.x - ax;
@@ -1667,23 +1675,25 @@
           releaseVine(true);
         }
       } else {
-        // Free-flight soaring / gliding with flying monkey wings!
+        // Free-flight soaring / gliding with speed-scaled gravity so arcs stay crisp at high speed!
         if (isBoosting) {
           // Turbo afterburner flight: dramatically reduced gravity & snappy horizontal surge!
-          m.vy += GRAVITY * 0.28 * dt;
-          m.vy *= Math.pow(0.28, dt); // damp vertical drift into a sleek laser dash
+          m.vy += dynamicGravity * 0.25 * dt;
+          m.vy *= Math.pow(0.26, dt); // damp vertical drift into a sleek laser dash
           m.vx += (effectiveSpeed - m.vx) * 6.5 * dt;
         } else {
-          m.vy += GRAVITY * dt;
+          m.vy += dynamicGravity * dt;
 
-          // Wing-glider air cushion when descending so free fall feels graceful & controllable
-          if (m.vy > 240) {
-            m.vy -= (m.vy - 240) * 3.1 * dt;
+          // Wing-glider air cushion scales with speed so descending stays crisp & controllable
+          const glideFloor = 240 * Math.pow(speedRatio, 0.5);
+          const maxFall = 430 * Math.pow(speedRatio, 0.5);
+          if (m.vy > glideFloor) {
+            m.vy -= (m.vy - glideFloor) * 3.1 * dt;
           }
-          if (m.vy > 430) m.vy = 430;
+          if (m.vy > maxFall) m.vy = maxFall;
 
           // Ease horizontal slingshot burst smoothly back toward cruise speed
-          m.vx += (baseSpeed - m.vx) * 1.9 * dt;
+          m.vx += (baseSpeed - m.vx) * 2.2 * dt;
         }
 
         m.x += m.vx * dt;
