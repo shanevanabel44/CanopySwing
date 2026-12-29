@@ -8,8 +8,8 @@
   const FIXED_DT = 1 / 120;
 
   const GRAVITY = 880;
-  const BASE_SPEED_START = 176;
-  const BASE_SPEED_MAX = 365;
+  const BASE_SPEED_START = 172;
+  const BASE_SPEED_MAX = 345;
   const TREE_WIDTH = 82;
 
   const STORAGE_BEST_KEY = "canopy_swing_best_v1";
@@ -244,17 +244,18 @@
   }
 
   function getBaseSpeed() {
-    const accel = state.score * 4.2 + Math.pow(Math.max(0, state.score - 15), 1.15) * 1.1;
-    const raw = Math.min(BASE_SPEED_MAX, BASE_SPEED_START + accel);
+    // Smooth, gradual ramp from score 0 up to max speed at score 200
+    const progress = Math.min(1, state.score / 200);
+    const raw = BASE_SPEED_START + (BASE_SPEED_MAX - BASE_SPEED_START) * progress;
     return raw * state.loadout.stats.speedMult;
   }
 
   function getGapHeight() {
-    return Math.max(166, 218 - state.score * 1.45);
+    return Math.max(168, 220 - state.score * 0.26);
   }
 
   function getTreeSpacing() {
-    return Math.max(385, 435 - state.score * 1.0);
+    return Math.max(385, 435 - state.score * 0.25);
   }
 
   function resetWorld(keepReady = true) {
@@ -492,30 +493,38 @@
     addAnchor(corridorMid1, 50 + Math.random() * 22);
     addAnchor(corridorMid2, 48 + Math.random() * 24);
 
-    // Gentle, distance-based Evil Tree Frog ramp (never floods early corridors!)
+    // Very gradual Evil Tree Frog ramp reaching hardest mode right around score 200!
     const n = state.treesSpawned;
+    const difficulty = Math.max(state.score, Math.floor(n * 1.05));
+    const progress = Math.min(1, difficulty / 200);
+
     let frogCount = 0;
-    if (n <= 2) {
-      frogCount = 0; // Calm opening trees to get into your swing rhythm
-    } else if (n === 3) {
+    if (n <= 3) {
+      frogCount = 0; // Calm opening trees to settle into swinging
+    } else if (n === 4) {
       frogCount = 1; // First starter frog
-    } else if (n <= 10) {
-      frogCount = Math.random() < 0.55 ? 1 : 0;
-    } else if (n <= 18) {
-      frogCount = Math.random() < 0.78 ? 1 : 0;
-    } else if (n <= 28) {
-      frogCount = Math.random() < 0.25 ? 2 : 1;
-    } else if (n <= 40) {
-      frogCount = Math.random() < 0.55 ? 2 : 1;
+    } else if (difficulty < 35) {
+      frogCount = Math.random() < 0.38 ? 1 : 0;
+    } else if (difficulty < 75) {
+      frogCount = Math.random() < 0.6 ? 1 : 0;
+    } else if (difficulty < 120) {
+      const r = Math.random();
+      frogCount = r < 0.16 ? 2 : r < 0.85 ? 1 : 0;
+    } else if (difficulty < 165) {
+      frogCount = Math.random() < 0.45 ? 2 : 1;
+    } else if (difficulty < 200) {
+      const r = Math.random();
+      frogCount = r < 0.18 ? 3 : r < 0.82 ? 2 : 1;
     } else {
-      frogCount = Math.random() < 0.3 ? 3 : 2;
+      // Score 200+: Hardest mode!
+      frogCount = Math.random() < 0.45 ? 3 : 2;
     }
 
     let frogY = null;
     const usedYs = [];
     const corridorW = corridorEnd - corridorStart;
-    const spitterChance = n < 9 ? 0 : Math.min(0.38, 0.16 + (n - 9) * 0.008);
-    const tempoScale = Math.min(1.32, 1 + Math.max(0, n - 5) * 0.008);
+    const spitterChance = difficulty < 25 ? 0 : Math.min(0.38, 0.12 + progress * 0.28);
+    const tempoScale = 1 + progress * 0.32;
 
     for (let fIdx = 0; fIdx < frogCount; fIdx++) {
       const roll = Math.random();
@@ -547,7 +556,7 @@
         phase: Math.random() * Math.PI * 2,
         amp: kind === "hopper" ? 60 + Math.random() * 24 : kind === "clinger" ? 32 + Math.random() * 16 : 10,
         speed: (kind === "hopper" ? 2.5 + Math.random() * 0.65 : 1.95) * tempoScale,
-        spitCooldown: Math.max(1.05, 1.65 - n * 0.012) + Math.random() * 0.65,
+        spitCooldown: Math.max(1.05, 1.85 - progress * 0.8) + Math.random() * 0.65,
         charging: 0,
         alive: true,
       });
@@ -1554,12 +1563,9 @@
 
     if (state.flightMode) {
       // === GEOMETRY DASH SHIP / JETPACK JOYRIDE FLIGHT PHYSICS ===
-      // Hold SPACE (or touch) -> Jet Thrust UP! Release -> Gravity scales cleanly with speed!
-      const flightThrust = 1480 * Math.pow(speedRatio, 0.82);
-      const flightGrav = 1180 * Math.pow(speedRatio, 1.05);
-      const flightMaxVy = 360 * Math.pow(speedRatio, 0.45);
+      // Constant, crisp Jetpack gravity & thrust regardless of speed!
       if (state.inputHeld) {
-        m.vy -= flightThrust * dt;
+        m.vy -= 1480 * dt;
         // Jetpack exhaust flame embers streaming downward-left
         if (Math.random() < 0.65) {
           state.particles.push({
@@ -1577,11 +1583,11 @@
           });
         }
       } else {
-        m.vy += flightGrav * dt;
+        m.vy += 1180 * dt;
       }
 
       // Smooth controllable vertical speed cap (classic GD ship / Jetpack Joyride precision!)
-      m.vy = Math.max(-flightMaxVy, Math.min(flightMaxVy, m.vy));
+      m.vy = Math.max(-360, Math.min(360, m.vy));
       m.vx += (effectiveSpeed - m.vx) * 5.2 * dt;
 
       m.x += m.vx * dt;
