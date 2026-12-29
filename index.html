@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Canopy Swing — Flying Monkey</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Canopy Swing game canvas"></canvas>
+
+    <!-- Top HUD -->
+    <div id="hud" class="hud">
+      <div class="hud-left">
+        <div class="stat-pill coin-pill" title="Jungle Coins">
+          <span class="pill-icon">🪙</span>
+          <span id="coin-count">0</span>
+        </div>
+        <div class="stat-pill" title="Evil Frogs blasted">
+          <span class="pill-icon">🐸</span>
+          <span id="frog-count">0</span>
+        </div>
+        <div class="stat-pill best-pill" title="Best Score">
+          <span class="pill-label">BEST</span>
+          <span id="best-score-hud">0</span>
+        </div>
+        <div id="armor-hud" class="stat-pill armor-pill hidden" title="Active Armor Shields">
+          <span id="armor-pips"></span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="score-display" class="score-display hidden" aria-live="polite">0</div>
+        <div id="flight-badge" class="flight-badge hidden">✈️ FLIGHT MODE · SHIELD ACTIVE</div>
+        <div id="boost-meter-wrap" class="boost-meter-wrap hidden" title="Speed Boost Meter (Press SHIFT)">
+          <span class="boost-label">⚡ BOOST</span>
+          <div class="boost-bar-track">
+            <div id="boost-bar-fill" class="boost-bar-fill"></div>
+          </div>
+          <span id="boost-key-hint" class="boost-key-hint">SHIFT</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-shop-hud" class="icon-btn shop-icon-btn" title="Open Jungle Store (S)" aria-label="Open Jungle Store">
+          <span>🛍️</span>
+        </button>
+        <button id="btn-pause" class="icon-btn hidden" title="Pause (P)" aria-label="Pause game">
+          <span id="pause-icon">❚❚</span>
+        </button>
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)" aria-label="Toggle sound">
+          <span id="mute-icon">🔊</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Multi-Touch Controls (auto-shown on touchscreens) -->
+    <div id="mobile-controls" class="mobile-controls hidden">
+      <button id="touch-swing" class="touch-btn touch-swing" aria-label="Hold to Swing or Fly">
+        <span class="touch-btn-icon" id="touch-swing-icon">🌿</span>
+        <span class="touch-btn-label" id="touch-swing-label">HOLD SWING</span>
+      </button>
+      <div class="touch-right-cluster">
+        <button id="touch-boost" class="touch-btn touch-boost" aria-label="Speed Boost">
+          <span class="touch-btn-icon">⚡</span>
+          <span class="touch-btn-label">BOOST</span>
+        </button>
+        <button id="touch-shoot" class="touch-btn touch-shoot" aria-label="Shoot Blaster">
+          <span class="touch-btn-icon">🔫</span>
+          <span class="touch-btn-label">SHOOT</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Control Indicator (shown during gameplay on desktop) -->
+    <div id="control-pill" class="control-pill hidden">
+      <span id="space-keycap" class="keycap">SPACE</span>
+      <span id="control-state-text">Hold: Swing</span>
+      <span class="pill-sep">·</span>
+      <span id="shoot-keycap" class="keycap">CLICK / F</span>
+      <span>Shoot</span>
+      <span class="pill-sep">·</span>
+      <span id="boost-keycap" class="keycap">SHIFT</span>
+      <span>Boost</span>
+    </div>
+
+    <!-- Biome Toast -->
+    <div id="biome-toast" class="biome-toast hidden"></div>
+
+    <!-- Title / Ready Overlay -->
+    <div id="start-overlay" class="overlay">
+      <div class="card start-card">
+        <div class="badge-tag">JUNGLE ARCADE</div>
+        <h1 class="game-title">Canopy <span>Swing</span></h1>
+        <p class="subtitle">Swing through the treetops, blast evil tree frogs, and hit turbo speed boosts!</p>
+
+        <div class="how-to-play">
+          <div class="instruction-row">
+            <span class="keycap large">HOLD SPACE</span>
+            <span>Swing on vines — or fly Jetpack Ship after a Flight Ring!</span>
+          </div>
+          <div class="instruction-row">
+            <span class="keycap large outline">CLICK / F</span>
+            <span>Blast evil tree frogs into flying ragdolls</span>
+          </div>
+          <div class="instruction-row">
+            <span class="keycap large boost-cap">SHIFT</span>
+            <span>Turbo Boost · Crash in Flight Mode to eject back to vines!</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-start" class="primary-btn">
+            <span>Hold SPACE or Click to Swing</span>
+          </button>
+          <button id="btn-shop-start" class="secondary-btn shop-open-btn">
+            <span>🛍️ Jungle Store · Skins, Guns &amp; Armor</span>
+          </button>
+        </div>
+        <p class="micro-hint">Earn 🪙 Coins from trees &amp; evil frogs to upgrade your monkey! · <strong>M</strong> mute</p>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="card pause-card">
+        <h2>Paused</h2>
+        <p class="subtitle">Take a breather in the canopy.</p>
+        <div class="btn-row">
+          <button id="btn-resume" class="primary-btn">Resume</button>
+          <button id="btn-restart-pause" class="secondary-btn">Restart</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <div class="card gameover-card">
+        <div id="new-best-banner" class="new-best-banner hidden">★ NEW HIGH SCORE ★</div>
+        <h2 class="gameover-title">Canopy Crash!</h2>
+
+        <div class="medal-wrap">
+          <div id="medal-badge" class="medal-badge medal-none">
+            <span id="medal-emoji">🌿</span>
+          </div>
+          <div id="medal-name" class="medal-name">Jungle Sprout</div>
+        </div>
+
+        <div class="score-grid score-grid-4">
+          <div class="score-box">
+            <span class="score-box-label">SCORE</span>
+            <span id="final-score" class="score-box-value">0</span>
+          </div>
+          <div class="score-box">
+            <span class="score-box-label">BEST</span>
+            <span id="final-best" class="score-box-value">0</span>
+          </div>
+          <div class="score-box">
+            <span class="score-box-label">FROGS</span>
+            <span id="final-frogs" class="score-box-value">0</span>
+          </div>
+          <div class="score-box coin-box">
+            <span class="score-box-label">🪙 EARNED</span>
+            <span id="final-coins" class="score-box-value">+0</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-retry" class="primary-btn">Swing Again</button>
+          <button id="btn-shop-gameover" class="secondary-btn shop-open-btn">🛍️ Open Jungle Store</button>
+        </div>
+        <p class="micro-hint">Press <strong>SPACE</strong> or <strong>R</strong> to play again</p>
+      </div>
+    </div>
+
+    <!-- In-Game Jungle Store Modal -->
+    <div id="shop-overlay" class="overlay hidden">
+      <div class="card shop-card">
+        <div class="shop-header">
+          <div>
+            <div class="badge-tag">JUNGLE ARMORY</div>
+            <h2 class="shop-title">Monkey Store</h2>
+          </div>
+          <div class="shop-header-right">
+            <div class="stat-pill coin-pill">
+              <span>🪙</span>
+              <span id="shop-coin-balance">0</span>
+            </div>
+            <button id="btn-shop-close" class="icon-btn" aria-label="Close Store">✕</button>
+          </div>
+        </div>
+
+        <div id="shop-loadout-bar" class="shop-loadout-bar">
+          <div class="loadout-stat"><span>💨 Speed</span><strong id="stat-speed">100%</strong></div>
+          <div class="loadout-stat"><span>💥 Power</span><strong id="stat-power">1.0x</strong></div>
+          <div class="loadout-stat"><span>🛡️ Shields</span><strong id="stat-shields">0</strong></div>
+        </div>
+
+        <div class="shop-tabs" role="tablist">
+          <button class="shop-tab active" data-tab="skins">🐒 Skins</button>
+          <button class="shop-tab" data-tab="guns">🔫 Guns</button>
+          <button class="shop-tab" data-tab="armors">🛡️ Armor</button>
+        </div>
+
+        <div id="shop-items-list" class="shop-items-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="audio.js"></script>
+  <script src="shop.js"></script>
+  <script src="renderer.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

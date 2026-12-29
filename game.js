@@ -1,0 +1,2428 @@
+// Core game loop, tap-and-hold Spacebar vine swinging physics, and state management
+
+(() => {
+  const WORLD_H = 640;
+  const GROUND_Y = 588;
+  const CEILING_Y = 28;
+  const MONKEY_RADIUS = 14;
+  const FIXED_DT = 1 / 120;
+
+  const GRAVITY = 880;
+  const BASE_SPEED_START = 232;
+  const BASE_SPEED_MAX = 305;
+  const TREE_WIDTH = 82;
+
+  const STORAGE_BEST_KEY = "canopy_swing_best_v1";
+
+  // DOM Elements
+  const canvas = document.getElementById("game-canvas");
+  const scoreDisplay = document.getElementById("score-display");
+  const bestScoreHud = document.getElementById("best-score-hud");
+  const coinCountHud = document.getElementById("coin-count");
+  const frogCountHud = document.getElementById("frog-count");
+  const armorHud = document.getElementById("armor-hud");
+  const armorPipsEl = document.getElementById("armor-pips");
+  const boostMeterWrap = document.getElementById("boost-meter-wrap");
+  const boostBarFill = document.getElementById("boost-bar-fill");
+  const flightBadge = document.getElementById("flight-badge");
+  const controlPill = document.getElementById("control-pill");
+  const controlStateText = document.getElementById("control-state-text");
+  const biomeToast = document.getElementById("biome-toast");
+
+  // Shop DOM Elements
+  const shopOverlay = document.getElementById("shop-overlay");
+  const shopCoinBalance = document.getElementById("shop-coin-balance");
+  const shopItemsList = document.getElementById("shop-items-list");
+  const statSpeedEl = document.getElementById("stat-speed");
+  const statPowerEl = document.getElementById("stat-power");
+  const statShieldsEl = document.getElementById("stat-shields");
+  const btnShopHud = document.getElementById("btn-shop-hud");
+  const btnShopStart = document.getElementById("btn-shop-start");
+  const btnShopGameover = document.getElementById("btn-shop-gameover");
+  const btnShopClose = document.getElementById("btn-shop-close");
+  const shopTabBtns = typeof document.querySelectorAll === "function"
+    ? Array.from(document.querySelectorAll(".shop-tab"))
+    : [];
+
+  // Mobile Multi-Touch Controls
+  const mobileControls = document.getElementById("mobile-controls");
+  const touchSwingBtn = document.getElementById("touch-swing");
+  const touchSwingIcon = document.getElementById("touch-swing-icon");
+  const touchSwingLabel = document.getElementById("touch-swing-label");
+  const touchShootBtn = document.getElementById("touch-shoot");
+  const touchBoostBtn = document.getElementById("touch-boost");
+  const isTouchDevice =
+    (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) ||
+    "ontouchstart" in window ||
+    (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
+
+  const startOverlay = document.getElementById("start-overlay");
+  const pauseOverlay = document.getElementById("pause-overlay");
+  const gameoverOverlay = document.getElementById("gameover-overlay");
+
+  const btnStart = document.getElementById("btn-start");
+  const btnRetry = document.getElementById("btn-retry");
+  const btnPause = document.getElementById("btn-pause");
+  const btnResume = document.getElementById("btn-resume");
+  const btnRestartPause = document.getElementById("btn-restart-pause");
+  const btnMute = document.getElementById("btn-mute");
+  const muteIcon = document.getElementById("mute-icon");
+  const pauseIcon = document.getElementById("pause-icon");
+
+  const finalScoreEl = document.getElementById("final-score");
+  const finalBestEl = document.getElementById("final-best");
+  const finalFrogsEl = document.getElementById("final-frogs");
+  const finalCoinsEl = document.getElementById("final-coins");
+  const newBestBanner = document.getElementById("new-best-banner");
+  const medalBadge = document.getElementById("medal-badge");
+  const medalEmoji = document.getElementById("medal-emoji");
+  const medalName = document.getElementById("medal-name");
+
+  const audio = new window.JungleAudio();
+  const shop = new window.CanopyShop();
+  const renderer = new window.JungleRenderer(canvas, WORLD_H, GROUND_Y);
+
+  let nextId = 1;
+  let bestScore = loadBestScore();
+  bestScoreHud.textContent = String(bestScore);
+
+  const state = {
+    mode: "READY", // READY | PLAYING | PAUSED | DYING | GAMEOVER
+    shopOpen: false,
+    modeBeforeShop: null,
+    time: 0,
+    score: 0,
+    frogsBlasted: 0,
+    bananasCollected: 0,
+    coinsEarnedRun: 0,
+    pointsSinceRegen: 0,
+    treesSpawned: 0,
+    isNewBest: false,
+    biomeIndex: 0,
+    biomeProgress: 0,
+    targetBiomeProgress: 0,
+
+    cameraX: 0,
+    shakeTime: 0,
+    flashAlpha: 0,
+    deathTimer: 0,
+
+    inputHeld: false,
+    waitingForRelease: false,
+    shootHeld: false,
+    boostHeld: false,
+    shootCooldown: 0,
+    shootHudFlash: 0,
+    flightMode: false,
+
+    flightTransition: {
+      active: false,
+      timer: 0,
+      duration: 2.0,
+    },
+
+    loadout: {
+      skin: shop.getEquippedSkin(),
+      gun: shop.getEquippedGun(),
+      armor: shop.getEquippedArmor(),
+      stats: shop.getCombinedStats(),
+    },
+
+    aim: {
+      hasPointer: false,
+      screenX: 480,
+      screenY: 300,
+    },
+
+    boost: {
+      charge: 50, // 0..100
+      active: false,
+      minBurstTimer: 0,
+      ringTimer: 0,
+    },
+
+    monkey: {
+      x: 180,
+      y: 295,
+      vx: BASE_SPEED_START,
+      vy: 0,
+      angle: 0,
+      aimAngle: 0,
+      gunRecoil: 0,
+      muzzleFlash: 0,
+      invulnTimer: 0,
+      armorShields: 0,
+      trail: [],
+    },
+
+    vine: {
+      active: false,
+      anchor: null,
+      length: 180,
+      targetLength: 180,
+      attachAnim: 0,
+      holdDuration: 0,
+    },
+
+    previewAnchor: null,
+    trees: [],
+    anchors: [],
+    bananas: [],
+    frogs: [],
+    ragdolls: [],
+    bullets: [],
+    venomOrbs: [],
+    speedRings: [],
+    particles: [],
+    popups: [],
+
+    nextTreeX: 560,
+    lastGapY: 310,
+  };
+
+  function loadBestScore() {
+    try {
+      const val = parseInt(localStorage.getItem(STORAGE_BEST_KEY) || "0", 10);
+      return Number.isFinite(val) && val > 0 ? val : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function saveBestScore(val) {
+    try {
+      localStorage.setItem(STORAGE_BEST_KEY, String(val));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function refreshLoadout() {
+    state.loadout = {
+      skin: shop.getEquippedSkin(),
+      gun: shop.getEquippedGun(),
+      armor: shop.getEquippedArmor(),
+      stats: shop.getCombinedStats(),
+    };
+    if (state.mode === "READY") {
+      state.monkey.armorShields = state.loadout.stats.maxShields;
+    } else if (state.monkey.armorShields > state.loadout.stats.maxShields) {
+      state.monkey.armorShields = state.loadout.stats.maxShields;
+    }
+    updateCoinAndArmorHud();
+  }
+
+  shop.onChange = () => {
+    refreshLoadout();
+    if (state.shopOpen) renderShopItems();
+  };
+
+  function updateCoinAndArmorHud() {
+    const coins = shop.getCoins();
+    coinCountHud.textContent = String(coins);
+    if (shopCoinBalance) shopCoinBalance.textContent = String(coins);
+
+    const shields = state.monkey.armorShields;
+    const maxShields = state.loadout.stats.maxShields;
+    if (maxShields > 0 && state.mode === "PLAYING") {
+      armorHud.classList.remove("hidden");
+      armorPipsEl.textContent = "🛡️".repeat(shields) + "▫️".repeat(Math.max(0, maxShields - shields));
+    } else {
+      armorHud.classList.add("hidden");
+    }
+  }
+
+  function awardCoins(baseAmount, popupX, popupY, showCoinPopup = false) {
+    const total = Math.max(1, Math.round(baseAmount * state.loadout.stats.coinMult));
+    shop.addCoins(total);
+    state.coinsEarnedRun += total;
+    updateCoinAndArmorHud();
+    if (showCoinPopup) {
+      addPopup(popupX, popupY, `+${total} 🪙`, "#ffe066", 18);
+    }
+    return total;
+  }
+
+  function getBaseSpeed() {
+    const raw = Math.min(BASE_SPEED_MAX, BASE_SPEED_START + state.score * 2.1);
+    return raw * state.loadout.stats.speedMult;
+  }
+
+  function getGapHeight() {
+    return Math.max(166, 218 - state.score * 1.45);
+  }
+
+  function getTreeSpacing() {
+    return Math.max(326, 366 - state.score * 1.1);
+  }
+
+  function resetWorld(keepReady = true) {
+    state.mode = keepReady ? "READY" : "PLAYING";
+    state.score = 0;
+    state.frogsBlasted = 0;
+    state.bananasCollected = 0;
+    state.coinsEarnedRun = 0;
+    state.pointsSinceRegen = 0;
+    state.treesSpawned = 0;
+    state.isNewBest = false;
+    state.biomeIndex = 0;
+    state.biomeProgress = 0;
+    state.targetBiomeProgress = 0;
+
+    state.cameraX = 0;
+    state.shakeTime = 0;
+    state.flashAlpha = 0;
+    state.deathTimer = 0;
+    state.waitingForRelease = false;
+    state.shootHeld = false;
+    state.boostHeld = false;
+    state.shootCooldown = 0;
+    state.shootHudFlash = 0;
+    state.flightMode = false;
+    state.flightTransition = {
+      active: false,
+      timer: 0,
+      duration: 2.0,
+    };
+
+    refreshLoadout();
+
+    state.boost = {
+      charge: 50,
+      active: false,
+      minBurstTimer: 0,
+      ringTimer: 0,
+    };
+
+    state.monkey = {
+      x: 180,
+      y: 295,
+      vx: getBaseSpeed(),
+      vy: keepReady ? 0 : -195,
+      angle: 0,
+      aimAngle: 0,
+      gunRecoil: 0,
+      muzzleFlash: 0,
+      invulnTimer: 0,
+      armorShields: state.loadout.stats.maxShields,
+      trail: [],
+    };
+
+    state.vine = {
+      active: false,
+      anchor: null,
+      length: 180,
+      targetLength: 180,
+      attachAnim: 0,
+      holdDuration: 0,
+    };
+
+    state.trees = [];
+    state.anchors = [];
+    state.bananas = [];
+    state.frogs = [];
+    state.ragdolls = [];
+    state.bullets = [];
+    state.venomOrbs = [];
+    state.speedRings = [];
+    state.particles = [];
+    state.popups = [];
+    state.nextTreeX = 580;
+    state.lastGapY = 305;
+
+    // Seed initial canopy anchors so the player has great swing hooks right out of the gate
+    addAnchor(310, 56);
+    addAnchor(455, 62);
+
+    // Pre-populate upcoming trees & anchors
+    ensureWorldGenerated();
+    state.previewAnchor = findBestAnchor();
+
+    // Update UI
+    scoreDisplay.textContent = "0";
+    frogCountHud.textContent = "0";
+    bestScoreHud.textContent = String(bestScore);
+    updateCoinAndArmorHud();
+    updateBoostHud();
+    updateFlightHud();
+
+    startOverlay.classList.toggle("hidden", !keepReady);
+    pauseOverlay.classList.add("hidden");
+    gameoverOverlay.classList.add("hidden");
+    scoreDisplay.classList.toggle("hidden", keepReady);
+    boostMeterWrap.classList.toggle("hidden", keepReady);
+    btnPause.classList.toggle("hidden", keepReady);
+    controlPill.classList.toggle("hidden", keepReady);
+    mobileControls.classList.toggle("hidden", keepReady || !isTouchDevice);
+    controlPill.classList.remove("holding", "boosting", "shooting");
+    touchSwingBtn.classList.remove("active", "flight-mode");
+    touchShootBtn.classList.remove("active");
+    touchBoostBtn.classList.remove("active");
+    controlStateText.textContent = "Hold: Swing";
+  }
+
+  function updateFlightHud() {
+    flightBadge.classList.toggle("hidden", !state.flightMode || state.mode !== "PLAYING");
+    touchSwingBtn.classList.toggle("flight-mode", state.flightMode);
+    touchSwingIcon.textContent = state.flightMode ? "✈️" : "🌿";
+    touchSwingLabel.textContent = state.flightMode ? "HOLD FLY" : "HOLD SWING";
+    if (!state.inputHeld) {
+      controlStateText.textContent = state.flightMode ? "Hold: Fly Up" : "Hold: Swing";
+    }
+  }
+
+  function updateBoostHud() {
+    const pct = Math.max(0, Math.min(100, state.boost.charge));
+    boostBarFill.style.width = `${pct.toFixed(1)}%`;
+    const isBoostOn = state.boost.active || state.boost.ringTimer > 0;
+    boostMeterWrap.classList.toggle("active", isBoostOn);
+    boostMeterWrap.classList.toggle("ready", !isBoostOn && pct >= 22);
+    controlPill.classList.toggle("boosting", isBoostOn);
+  }
+
+  function addBoostCharge(amount) {
+    state.boost.charge = Math.min(100, state.boost.charge + amount * state.loadout.stats.boostChargeMult);
+    updateBoostHud();
+  }
+
+  function addScore(delta, popupX, popupY, popupText, popupColor = "#ffffff") {
+    state.score += delta;
+    scoreDisplay.textContent = String(state.score);
+    scoreDisplay.classList.remove("pop");
+    void scoreDisplay.offsetWidth;
+    scoreDisplay.classList.add("pop");
+    setTimeout(() => scoreDisplay.classList.remove("pop"), 140);
+
+    if (popupText) {
+      addPopup(popupX, popupY, popupText, popupColor, 22);
+    }
+
+    // Auto-regenerating Armor Shield (Cyber-Aegis / Golden Titan)
+    const regenEvery = state.loadout.stats.shieldRegenEvery;
+    if (regenEvery > 0 && state.monkey.armorShields < state.loadout.stats.maxShields) {
+      state.pointsSinceRegen += delta;
+      if (state.pointsSinceRegen >= regenEvery) {
+        state.pointsSinceRegen = 0;
+        state.monkey.armorShields += 1;
+        updateCoinAndArmorHud();
+        audio.playPurchase();
+        addPopup(state.monkey.x, state.monkey.y - 42, "🛡️ SHIELD RECHARGED!", "#74f7ff", 19);
+      }
+    }
+
+    // Progress time-of-day jungle biome every 10 points!
+    const newBiomeIdx = Math.floor(state.score / 10);
+    if (newBiomeIdx > state.biomeIndex) {
+      state.biomeIndex = newBiomeIdx;
+      state.targetBiomeProgress = newBiomeIdx;
+      const bName = window.BIOMES[newBiomeIdx % window.BIOMES.length].name;
+      showBiomeToast(bName);
+    }
+  }
+
+  function addAnchor(x, y) {
+    state.anchors.push({
+      id: nextId++,
+      x,
+      y,
+    });
+  }
+
+  function ensureWorldGenerated() {
+    const horizon = state.cameraX + renderer.viewWidth + 750;
+    while (state.nextTreeX < horizon) {
+      spawnTreeSegment();
+    }
+
+    // Prune far-behind entities
+    const cullX = state.cameraX - 420;
+    if (state.trees.length > 16) {
+      state.trees = state.trees.filter((t) => t.x + t.width > cullX);
+    }
+    if (state.anchors.length > 32) {
+      state.anchors = state.anchors.filter(
+        (a) => a.x > cullX || (state.vine.active && state.vine.anchor && state.vine.anchor.id === a.id)
+      );
+    }
+    if (state.bananas.length > 20) {
+      state.bananas = state.bananas.filter((b) => b.x > cullX && !b.collected);
+    }
+    if (state.frogs.length > 18) {
+      state.frogs = state.frogs.filter((f) => f.x > cullX && f.alive);
+    }
+    if (state.speedRings.length > 12) {
+      state.speedRings = state.speedRings.filter((r) => r.x > cullX);
+    }
+  }
+
+  function spawnTreeSegment() {
+    state.treesSpawned += 1;
+    const spacing = getTreeSpacing();
+    const gapH = getGapHeight();
+    const minGapY = 128 + gapH / 2;
+    const maxGapY = GROUND_Y - 110 - gapH / 2;
+
+    // Smooth vertical delta from previous gap so swings are always fair & rhythmic
+    const maxDelta = 148;
+    const rawTarget = state.lastGapY + (Math.random() * 2 - 1) * maxDelta;
+    const gapY = Math.max(minGapY, Math.min(maxGapY, rawTarget));
+    state.lastGapY = gapY;
+
+    const treeX = state.nextTreeX;
+    state.trees.push({
+      id: nextId++,
+      x: treeX,
+      width: TREE_WIDTH,
+      gapY,
+      gapH,
+      passed: false,
+      seed: Math.random() * 100,
+    });
+
+    // Place 2 well-spaced canopy swing anchors in the open corridor after this tree
+    const corridorStart = treeX + TREE_WIDTH + 34;
+    const corridorEnd = treeX + spacing - 34;
+    const corridorMid = (corridorStart + corridorEnd) * 0.5;
+    const corridorMid1 = corridorStart + (corridorEnd - corridorStart) * 0.28;
+    const corridorMid2 = corridorStart + (corridorEnd - corridorStart) * 0.82;
+
+    addAnchor(corridorMid1, 50 + Math.random() * 22);
+    addAnchor(corridorMid2, 48 + Math.random() * 24);
+
+    // Spawn an Evil Tree Frog between the trees! (Guaranteed on corridor 1 so action starts fast)
+    const shouldSpawnFrog = state.treesSpawned === 1 || Math.random() < 0.78;
+    let frogY = null;
+    if (shouldSpawnFrog) {
+      const roll = Math.random();
+      const kind =
+        state.treesSpawned >= 3 && roll < 0.34
+          ? "spitter"
+          : roll < 0.67
+          ? "clinger"
+          : "hopper";
+
+      const baseY = Math.max(175, Math.min(GROUND_Y - 135, gapY + (Math.random() * 2 - 1) * 85));
+      frogY = baseY;
+      state.frogs.push({
+        id: nextId++,
+        x: corridorMid + (Math.random() * 2 - 1) * 32,
+        y: baseY,
+        baseY,
+        kind,
+        phase: Math.random() * Math.PI * 2,
+        amp: kind === "hopper" ? 68 + Math.random() * 26 : kind === "clinger" ? 36 + Math.random() * 18 : 10,
+        speed: kind === "hopper" ? 2.8 + Math.random() * 0.8 : 2.1,
+        spitCooldown: 1.0 + Math.random() * 0.8,
+        charging: 0,
+        alive: true,
+      });
+    }
+
+    // Spread Flight Portal Rings further apart so Flight Mode feels special!
+    // Spawns at corridor #7, then every 10 corridors (#7, #17, #27, #37...)
+    if (state.treesSpawned === 7 || (state.treesSpawned > 7 && (state.treesSpawned - 7) % 10 === 0)) {
+      const ringY = frogY !== null
+        ? (frogY > 330 ? Math.max(175, frogY - 125) : Math.min(GROUND_Y - 150, frogY + 125))
+        : gapY;
+      state.speedRings.push({
+        id: nextId++,
+        x: corridorStart + (corridorEnd - corridorStart) * 0.42,
+        y: ringY,
+        radius: 44,
+        phase: Math.random() * Math.PI * 2,
+        triggered: false,
+      });
+    }
+
+    // Spawn a Golden Banana on ~60% of gates
+    if (Math.random() < 0.62) {
+      state.bananas.push({
+        id: nextId++,
+        x: treeX + TREE_WIDTH * 0.5,
+        y: gapY + (Math.random() * 2 - 1) * (gapH * 0.18),
+        phase: Math.random() * Math.PI * 2,
+        collected: false,
+      });
+    }
+
+    state.nextTreeX += spacing;
+  }
+
+  function findBestAnchor() {
+    const m = state.monkey;
+    let best = null;
+    let bestScore = Infinity;
+
+    for (const a of state.anchors) {
+      const dx = a.x - m.x;
+      const dy = m.y - a.y; // positive when anchor is above monkey
+      if (dx < 26 || dx > 315) continue;
+      if (dy < 36) continue;
+
+      // Sweet-spot anchor is ~145px ahead of the monkey
+      const score = Math.abs(dx - 148) + Math.abs(dy - 190) * 0.22;
+      if (score < bestScore) {
+        bestScore = score;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  function startGame(grabImmediately) {
+    if (state.mode === "READY") {
+      refreshLoadout();
+      state.monkey.armorShields = state.loadout.stats.maxShields;
+      state.mode = "PLAYING";
+      startOverlay.classList.add("hidden");
+      scoreDisplay.classList.remove("hidden");
+      boostMeterWrap.classList.remove("hidden");
+      btnPause.classList.remove("hidden");
+      controlPill.classList.remove("hidden");
+      mobileControls.classList.toggle("hidden", !isTouchDevice);
+      updateCoinAndArmorHud();
+      updateBoostHud();
+      updateFlightHud();
+      audio.ensureContext();
+
+      state.monkey.vx = getBaseSpeed();
+      if (grabImmediately) {
+        state.monkey.vy = 20;
+        attachVine();
+      } else {
+        // Gentle opening hop when started from button click
+        state.monkey.vy = -210;
+      }
+    }
+  }
+
+  function enterFlightMode() {
+    // If already in Flight Mode, instant turbo refuel without slowing down
+    if (state.flightMode) {
+      state.boost.ringTimer = Math.max(state.boost.ringTimer, 0.9);
+      addBoostCharge(35);
+      audio.playFlightEnter();
+      spawnBoostBurst(state.monkey.x, state.monkey.y, 18);
+      addPopup(state.monkey.x, state.monkey.y - 34, "✈️ TURBO REFUEL!", "#74f7ff", 24);
+      return;
+    }
+
+    // Switching from Swing Mode -> Flight Mode: 2.0-second slow-motion animation buffer!
+    if (state.flightTransition.active) return;
+    if (state.vine.active) {
+      state.vine.active = false;
+      state.vine.anchor = null;
+    }
+    state.waitingForRelease = false;
+    state.flightTransition = {
+      active: true,
+      timer: 2.0,
+      duration: 2.0,
+    };
+    state.monkey.invulnTimer = Math.max(state.monkey.invulnTimer, 2.35);
+    addBoostCharge(30);
+    audio.playFlightTransform();
+    spawnBoostBurst(state.monkey.x, state.monkey.y, 16);
+  }
+
+  function finishFlightTransition() {
+    state.flightTransition.active = false;
+    state.flightTransition.timer = 0;
+    state.flightMode = true;
+    state.boost.ringTimer = Math.max(state.boost.ringTimer, 0.75);
+    state.monkey.vx = getBaseSpeed() * 1.38;
+    state.monkey.vy *= 0.25;
+    updateFlightHud();
+    updateBoostHud();
+    audio.playFlightEnter();
+    spawnBoostBurst(state.monkey.x, state.monkey.y, 24);
+    addPopup(state.monkey.x, state.monkey.y - 36, "✈️ FLIGHT MODE!", "#74f7ff", 24);
+  }
+
+  function ejectFromFlightMode(crashContext = "tree") {
+    state.flightMode = false;
+    state.vine.active = false;
+    state.vine.anchor = null;
+    state.waitingForRelease = false;
+    state.boost.active = false;
+    state.boost.ringTimer = 0;
+
+    // Jetpack Joyride style safety ejection with brief invulnerability!
+    state.monkey.invulnTimer = 1.45;
+    state.shakeTime = 0.24;
+    state.flashAlpha = 0.36;
+
+    // Safe vertical bounce back toward playable altitude
+    if (crashContext === "ground") {
+      state.monkey.y = GROUND_Y - MONKEY_RADIUS - 14;
+      state.monkey.vy = -290;
+    } else if (crashContext === "top") {
+      state.monkey.vy = 135;
+    } else {
+      state.monkey.vy = -210;
+    }
+    state.monkey.vx = Math.max(getBaseSpeed(), state.monkey.vx * 0.88);
+
+    updateFlightHud();
+    updateBoostHud();
+    audio.playFlightEject();
+    addPopup(state.monkey.x, state.monkey.y - 36, "💥 EJECTED! BACK TO VINES", "#ffe675", 20);
+
+    // Dramatic jetpack debris & cyan shield shatter burst!
+    spawnBoostBurst(state.monkey.x, state.monkey.y, 20);
+    spawnLeafBurst(state.monkey.x, state.monkey.y, 12, true);
+    state.particles.push({
+      kind: "ring",
+      x: state.monkey.x,
+      y: state.monkey.y,
+      vx: 0,
+      vy: 0,
+      size: 22,
+      rot: 0,
+      vrot: 0,
+      color: "#6ef8ff",
+      life: 0.36,
+      maxLife: 0.36,
+    });
+  }
+
+  function computeAimAngle(preferCursor) {
+    const m = state.monkey;
+    let rawAngle = 0;
+
+    if (preferCursor && state.aim.hasPointer) {
+      const worldAimX = state.aim.screenX + state.cameraX;
+      const worldAimY = state.aim.screenY;
+      rawAngle = Math.atan2(worldAimY - m.y, Math.max(25, worldAimX - m.x));
+    }
+
+    // Generous frog aim-assist cone so shooting while swinging feels heroic!
+    let bestFrog = null;
+    let bestScore = Infinity;
+    for (const f of state.frogs) {
+      if (!f.alive) continue;
+      const dx = f.x - m.x;
+      const dy = f.y - m.y;
+      if (dx < 18 || dx > 560) continue;
+      const ang = Math.atan2(dy, dx);
+      if (Math.abs(ang) > 0.78) continue;
+
+      if (preferCursor && state.aim.hasPointer) {
+        const diff = Math.abs(ang - rawAngle);
+        if (diff < 0.24 && diff * 300 + dx * 0.2 < bestScore) {
+          bestScore = diff * 300 + dx * 0.2;
+          bestFrog = ang;
+        }
+      } else {
+        // Keyboard auto-aim picks nearest visible frog ahead
+        const score = dx + Math.abs(dy) * 0.9;
+        if (score < bestScore) {
+          bestScore = score;
+          bestFrog = ang;
+        }
+      }
+    }
+
+    const finalAng = bestFrog !== null ? bestFrog : rawAngle;
+    return Math.max(-0.85, Math.min(0.85, finalAng));
+  }
+
+  function fireGun(preferCursor = false) {
+    if (state.mode !== "PLAYING" || state.shootCooldown > 0) return;
+
+    const m = state.monkey;
+    const stats = state.loadout.stats;
+    const gunStyle = state.loadout.gun.stats.style;
+    const aimAng = computeAimAngle(preferCursor);
+    m.aimAngle = aimAng;
+    m.gunRecoil = 1;
+    m.muzzleFlash = 0.08;
+    state.shootCooldown = stats.fireCooldown;
+    state.shootHudFlash = 0.12;
+    controlPill.classList.add("shooting");
+
+    const bulletSpeed = stats.bulletSpeed + Math.max(0, m.vx - BASE_SPEED_START) * 0.45;
+    const muzzleX = m.x + Math.cos(aimAng) * 26;
+    const muzzleY = m.y + 2 + Math.sin(aimAng) * 26;
+
+    const pellets = stats.pellets || 1;
+    for (let p = 0; p < pellets; p++) {
+      let offset = 0;
+      if (pellets > 1) {
+        offset = ((p / (pellets - 1)) - 0.5) * 2 * stats.spread;
+      } else if (stats.spread > 0) {
+        offset = (Math.random() - 0.5) * stats.spread;
+      }
+      const ang = aimAng + offset;
+      state.bullets.push({
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(ang) * bulletSpeed,
+        vy: Math.sin(ang) * bulletSpeed,
+        life: gunStyle === "railgun" ? 0.9 : 1.05,
+        style: gunStyle,
+        pierce: stats.pierce,
+        explosive: stats.explosive,
+        knockback: stats.knockback,
+        hitIds: [],
+      });
+    }
+
+    // Muzzle sparks
+    const sparkColor = gunStyle === "railgun" ? "#74f7ff" : gunStyle === "dragon" ? "#ff7722" : "#ffe675";
+    for (let i = 0; i < 4; i++) {
+      const spread = aimAng + (Math.random() - 0.5) * 0.6;
+      const spd = 110 + Math.random() * 140;
+      state.particles.push({
+        kind: "sparkle",
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(spread) * spd,
+        vy: Math.sin(spread) * spd,
+        size: 2.2 + Math.random() * 2,
+        rot: 0,
+        vrot: 0,
+        color: sparkColor,
+        life: 0.16,
+        maxLife: 0.16,
+      });
+    }
+
+    audio.playShoot(gunStyle);
+  }
+
+  function triggerDragonSplash(x, y, radius, knockback) {
+    audio.playExplosion();
+    state.shakeTime = Math.max(state.shakeTime, 0.18);
+
+    // Big fiery shockwave ring + embers
+    state.particles.push({
+      kind: "ring",
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      size: radius * 0.45,
+      rot: 0,
+      vrot: 0,
+      color: "#ff9b2e",
+      life: 0.34,
+      maxLife: 0.34,
+    });
+    for (let i = 0; i < 18; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 100 + Math.random() * 260;
+      state.particles.push({
+        kind: "sparkle",
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: 3.5 + Math.random() * 4,
+        rot: 0,
+        vrot: 0,
+        color: i % 2 === 0 ? "#ff5722" : "#ffe675",
+        life: 0.36 + Math.random() * 0.2,
+        maxLife: 0.56,
+      });
+    }
+
+    // Blast every evil frog & venom orb inside the splash radius!
+    for (const frog of state.frogs) {
+      if (!frog.alive) continue;
+      const dist = Math.hypot(frog.x - x, frog.y - y);
+      if (dist <= radius) {
+        const ang = Math.atan2(frog.y - y, frog.x - x);
+        blastFrog(frog, false, Math.cos(ang) * 580 * knockback, Math.sin(ang) * 480 * knockback - 160);
+      }
+    }
+    for (let j = state.venomOrbs.length - 1; j >= 0; j--) {
+      if (Math.hypot(state.venomOrbs[j].x - x, state.venomOrbs[j].y - y) <= radius) {
+        state.venomOrbs.splice(j, 1);
+      }
+    }
+  }
+
+  function activateBoost() {
+    if (state.mode !== "PLAYING") return;
+    if (state.boost.active) return;
+    if (state.boost.charge < 22) return;
+
+    state.boost.active = true;
+    state.boost.minBurstTimer = 0.58;
+    audio.playBoostStart();
+    addPopup(state.monkey.x, state.monkey.y - 36, "⚡ BOOST!", "#74f7ff", 22);
+    spawnBoostBurst(state.monkey.x, state.monkey.y, 14);
+    updateBoostHud();
+  }
+
+  function spawnFrogRagdoll(frog, hitVx, hitVy) {
+    const x = frog.x;
+    const y = frog.y;
+    const dt = FIXED_DT;
+
+    // Create a Verlet particle node with velocity (vx, vy)
+    const makeNode = (nx, ny, vx, vy) => ({
+      x: nx,
+      y: ny,
+      oldX: nx - vx * dt,
+      oldY: ny - vy * dt,
+    });
+
+    // Launch impulse + hilarious limb flailing spin!
+    const baseVx = hitVx * 0.55 + 160 + (Math.random() - 0.5) * 90;
+    const baseVy = hitVy * 0.45 - 240 - Math.random() * 140;
+    const spin = (Math.random() < 0.5 ? 1 : -1) * (180 + Math.random() * 140);
+
+    const nodes = {
+      torso: makeNode(x, y, baseVx, baseVy),
+      head: makeNode(x - 13, y - 5, baseVx - spin * 0.3, baseVy - spin * 0.8),
+      armL: makeNode(x - 10, y + 10, baseVx + spin * 0.6, baseVy + 90),
+      armR: makeNode(x + 8, y + 10, baseVx - spin * 0.6, baseVy - 80),
+      legL: makeNode(x + 15, y + 11, baseVx + spin * 0.9, baseVy + 140),
+      legR: makeNode(x + 17, y - 4, baseVx - spin * 0.9, baseVy - 130),
+      tongue: makeNode(x - 28, y - 2, baseVx - 120, baseVy - 180),
+    };
+
+    const constraints = [
+      [nodes.torso, nodes.head, 14, 1.0],
+      [nodes.torso, nodes.armL, 16, 0.9],
+      [nodes.torso, nodes.armR, 16, 0.9],
+      [nodes.torso, nodes.legL, 21, 0.9],
+      [nodes.torso, nodes.legR, 21, 0.9],
+      [nodes.head, nodes.tongue, 18, 0.65],
+      [nodes.legL, nodes.legR, 16, 0.25],
+      [nodes.head, nodes.legL, 28, 0.18],
+      [nodes.head, nodes.legR, 28, 0.18],
+    ];
+
+    state.ragdolls.push({
+      kind: frog.kind,
+      nodes,
+      nodeList: Object.values(nodes),
+      constraints,
+      life: 3.6,
+      bounceCooldown: 0,
+    });
+  }
+
+  function updateRagdolls(dt) {
+    const ragGravity = 980;
+    const drag = 0.996;
+    const cullX = state.cameraX - 420;
+
+    for (let i = state.ragdolls.length - 1; i >= 0; i--) {
+      const rag = state.ragdolls[i];
+      rag.life -= dt;
+      if (rag.bounceCooldown > 0) rag.bounceCooldown -= dt;
+
+      if (rag.life <= 0 || rag.nodes.torso.x < cullX) {
+        state.ragdolls.splice(i, 1);
+        continue;
+      }
+
+      // 1. Verlet integration
+      for (const n of rag.nodeList) {
+        const vx = (n.x - n.oldX) * drag;
+        const vy = (n.y - n.oldY) * drag;
+        n.oldX = n.x;
+        n.oldY = n.y;
+        n.x += vx;
+        n.y += vy + ragGravity * dt * dt;
+      }
+
+      // 2. Relax articulated limb constraints & collide with ground + trees
+      for (let iter = 0; iter < 4; iter++) {
+        for (const [a, b, restLen, stiffness] of rag.constraints) {
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 0.001;
+          const diff = ((dist - restLen) / dist) * 0.5 * stiffness;
+          const ox = dx * diff;
+          const oy = dy * diff;
+          a.x += ox;
+          a.y += oy;
+          b.x -= ox;
+          b.y -= oy;
+        }
+
+        // Collide every node against jungle floor & nearby tree trunks!
+        for (const n of rag.nodeList) {
+          // Ground bounce + friction
+          if (n.y > GROUND_Y - 5) {
+            const vy = n.y - n.oldY;
+            const vx = n.x - n.oldX;
+            n.y = GROUND_Y - 5;
+            if (vy > 0) {
+              n.oldY = n.y + vy * 0.52;
+              n.oldX = n.x - vx * 0.82;
+              if (vy > 2.2 && rag.bounceCooldown <= 0) {
+                rag.bounceCooldown = 0.14;
+                audio.playRagdollBounce(Math.min(1, vy / 6));
+                spawnLeafBurst(n.x, GROUND_Y - 6, 3, false);
+              }
+            }
+          }
+
+          // Tree trunk collisions (hilarious bark ricochets!)
+          for (const tree of state.trees) {
+            if (n.x < tree.x - 6 || n.x > tree.x + tree.width + 6) continue;
+            const topH = tree.gapY - tree.gapH / 2;
+            const botY = tree.gapY + tree.gapH / 2;
+            const inTop = n.y < topH;
+            const inBot = n.y > botY;
+            if (!inTop && !inBot) continue;
+
+            const vx = n.x - n.oldX;
+            const vy = n.y - n.oldY;
+            const distLeft = Math.abs(n.x - tree.x);
+            const distRight = Math.abs(n.x - (tree.x + tree.width));
+            const distCap = inTop ? Math.abs(n.y - topH) : Math.abs(n.y - botY);
+
+            if (distCap < distLeft && distCap < distRight) {
+              n.y = inTop ? topH + 2 : botY - 2;
+              n.oldY = n.y + vy * 0.58;
+            } else if (distLeft <= distRight) {
+              n.x = tree.x - 2;
+              n.oldX = n.x + vx * 0.58;
+            } else {
+              n.x = tree.x + tree.width + 2;
+              n.oldX = n.x + vx * 0.58;
+            }
+
+            if (Math.hypot(vx, vy) > 2.0 && rag.bounceCooldown <= 0) {
+              rag.bounceCooldown = 0.16;
+              audio.playRagdollBounce(0.6);
+              spawnLeafBurst(n.x, n.y, 4, false);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function blastFrog(frog, smashed = false, hitVx = 420, hitVy = -140) {
+    if (!frog.alive) return;
+    frog.alive = false;
+    state.frogsBlasted += 1;
+    frogCountHud.textContent = String(state.frogsBlasted);
+
+    // Turn the blasted frog into a tumbling articulated 2D ragdoll!
+    const kb = state.loadout.stats.knockback;
+    spawnFrogRagdoll(frog, (smashed ? hitVx * 1.35 : hitVx) * kb, (smashed ? hitVy - 160 : hitVy) * Math.min(1.8, kb));
+
+    addBoostCharge(smashed ? 22 : 35);
+    const coinsGained = awardCoins(2, frog.x, frog.y + 6, false);
+    addScore(
+      1,
+      frog.x,
+      frog.y - 18,
+      smashed ? `SMASH! +${coinsGained}🪙` : `+1 🐸 +${coinsGained}🪙`,
+      smashed ? "#74f7ff" : "#ffe066"
+    );
+
+    audio.playFrogPop();
+    state.shakeTime = Math.max(state.shakeTime, smashed ? 0.14 : 0.08);
+
+    // Comic purple-lime frog pop burst!
+    const colors = ["#d842ff", "#9dff4d", "#ff3b6b", "#ffe666"];
+    for (let i = 0; i < 10; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 70 + Math.random() * 190;
+      state.particles.push({
+        kind: i % 2 === 0 ? "sparkle" : "leaf",
+        x: frog.x,
+        y: frog.y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        size: 3.5 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 12,
+        color: colors[i % colors.length],
+        life: 0.36 + Math.random() * 0.25,
+        maxLife: 0.61,
+      });
+    }
+    state.particles.push({
+      kind: "ring",
+      x: frog.x,
+      y: frog.y,
+      vx: 0,
+      vy: 0,
+      size: 14,
+      rot: 0,
+      vrot: 0,
+      color: smashed ? "#74f7ff" : "#c8ff59",
+      life: 0.3,
+      maxLife: 0.3,
+    });
+  }
+
+  function spawnBoostBurst(x, y, count) {
+    const colors = ["#74f7ff", "#ffe675", "#ffffff", "#ff9b2e"];
+    for (let i = 0; i < count; i++) {
+      const ang = Math.PI + (Math.random() - 0.5) * 1.4;
+      const spd = 120 + Math.random() * 220;
+      state.particles.push({
+        kind: "sparkle",
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: 3 + Math.random() * 3,
+        rot: 0,
+        vrot: 0,
+        color: colors[i % colors.length],
+        life: 0.3 + Math.random() * 0.2,
+        maxLife: 0.5,
+      });
+    }
+  }
+
+  function attachVine() {
+    if (state.mode !== "PLAYING" || state.vine.active) return;
+
+    const m = state.monkey;
+    let anchor = findBestAnchor();
+
+    // Guaranteed responsive canopy fallback if monkey is already soaring super high
+    if (!anchor) {
+      anchor = {
+        id: nextId++,
+        x: m.x + 150,
+        y: Math.min(46, m.y - 115),
+      };
+    }
+
+    const dx = m.x - anchor.x;
+    const dy = m.y - anchor.y;
+    const dist = Math.hypot(dx, dy);
+
+    // Always start rope at exact current distance (zero teleport/snap!),
+    // then elastically reel in toward a comfortable swing arc.
+    const startLen = Math.max(75, dist);
+    const reelBonus = m.y > 380 || m.vy > 180 ? 55 : 22;
+    const targetLen = Math.max(96, Math.min(340, startLen - reelBonus));
+
+    state.vine.active = true;
+    state.vine.anchor = anchor;
+    state.vine.length = startLen;
+    state.vine.targetLength = targetLen;
+    state.vine.attachAnim = 0;
+    state.vine.holdDuration = 0;
+
+    // Small immediate upward-tangential snap so catching a dive feels crisp
+    if (m.vy > 190) {
+      m.vy *= 0.62;
+    }
+
+    // Ensure healthy forward momentum right on latch
+    const rx = dx / (dist || 1);
+    const ry = dy / (dist || 1);
+    const tx = ry;
+    const ty = -rx;
+    const vt = m.vx * tx + m.vy * ty;
+    const minInitVt = Math.max(getBaseSpeed() * 1.05, 255);
+    if (vt < minInitVt) {
+      const boost = minInitVt - vt;
+      m.vx += tx * boost * 0.72;
+      m.vy += ty * boost * 0.72;
+    }
+
+    audio.playVineGrab();
+    spawnLeafBurst(anchor.x, anchor.y, 9, true);
+    state.particles.push({
+      kind: "ring",
+      x: anchor.x,
+      y: anchor.y,
+      vx: 0,
+      vy: 0,
+      size: 10,
+      rot: 0,
+      vrot: 0,
+      color: "#ffe675",
+      life: 0.28,
+      maxLife: 0.28,
+    });
+
+    controlPill.classList.add("holding");
+    controlStateText.textContent = "Swinging!";
+  }
+
+  function releaseVine(isAutoRelease = false) {
+    if (!state.vine.active) return;
+
+    const m = state.monkey;
+    const holdDur = state.vine.holdDuration;
+    state.vine.active = false;
+    state.vine.anchor = null;
+
+    if (isAutoRelease) {
+      state.waitingForRelease = true;
+    }
+
+    // Forgiving mini-tug if player did a super quick Flappy-style tap
+    if (!isAutoRelease && holdDur < 0.13 && m.vy > -120) {
+      m.vy = Math.min(m.vy - 110, -210);
+      m.vx = Math.max(m.vx, getBaseSpeed() * 1.04);
+    }
+
+    // Keep launch velocity energetic & fair
+    const base = getBaseSpeed();
+    m.vx = Math.max(base * 0.88, Math.min(base * 1.52, m.vx));
+    m.vy = Math.max(-475, Math.min(430, m.vy));
+
+    const speedFactor = Math.min(1, Math.hypot(m.vx, m.vy) / 480);
+    audio.playRelease(speedFactor);
+
+    // Extra sparkle burst & momentum boost charge on a juicy upward slingshot!
+    if (m.vy < -175) {
+      spawnLeafBurst(m.x, m.y, 6, false);
+      addBoostCharge(12);
+    }
+
+    controlPill.classList.remove("holding");
+    controlStateText.textContent = "Hold: Swing";
+  }
+
+  function triggerCrash(crashContext = "tree") {
+    if (state.mode !== "PLAYING") return;
+
+    // Post-eject grace shield protects against immediate double-hits
+    if (state.monkey.invulnTimer > 0) return;
+
+    // In Jetpack / GD-Ship Flight Mode, crashing ejects you safely back to Vine Swinging!
+    if (state.flightMode) {
+      ejectFromFlightMode(crashContext);
+      return;
+    }
+
+    // Equipped Armor Shields absorb fatal hits!
+    if (state.monkey.armorShields > 0) {
+      state.monkey.armorShields -= 1;
+      state.monkey.invulnTimer = 1.35 + state.loadout.stats.invulnBonus;
+      state.shakeTime = 0.22;
+      state.flashAlpha = 0.3;
+
+      if (crashContext === "ground") {
+        state.monkey.y = GROUND_Y - MONKEY_RADIUS - 14;
+        state.monkey.vy = -275;
+      } else if (crashContext === "top") {
+        state.monkey.vy = 140;
+      } else {
+        state.monkey.vy = -205;
+      }
+
+      updateCoinAndArmorHud();
+      audio.playArmorBlock();
+      addPopup(state.monkey.x, state.monkey.y - 38, "🛡️ ARMOR BLOCKED!", "#74f7ff", 21);
+      spawnBoostBurst(state.monkey.x, state.monkey.y, 16);
+
+      // Thorny armor shockwave blasts nearby frogs into ragdolls!
+      for (const f of state.frogs) {
+        if (!f.alive) continue;
+        if (Math.hypot(f.x - state.monkey.x, f.y - state.monkey.y) < 135) {
+          blastFrog(f, true, 420, -220);
+        }
+      }
+      return;
+    }
+
+    state.mode = "DYING";
+    state.vine.active = false;
+    state.vine.anchor = null;
+    state.boost.active = false;
+    state.boost.ringTimer = 0;
+    state.shakeTime = 0.28;
+    state.flashAlpha = 0.42;
+    state.deathTimer = 0;
+
+    // Dramatic comic knockback
+    state.monkey.vx = -85;
+    state.monkey.vy = -250;
+
+    audio.playBonk();
+    spawnLeafBurst(state.monkey.x, state.monkey.y, 18, false);
+    controlPill.classList.add("hidden");
+    mobileControls.classList.add("hidden");
+    flightBadge.classList.add("hidden");
+    armorHud.classList.add("hidden");
+    boostMeterWrap.classList.add("hidden");
+    btnPause.classList.add("hidden");
+
+    if (state.score > bestScore) {
+      bestScore = state.score;
+      state.isNewBest = true;
+      saveBestScore(bestScore);
+      bestScoreHud.textContent = String(bestScore);
+    }
+  }
+
+  function showGameOver() {
+    state.mode = "GAMEOVER";
+    finalScoreEl.textContent = String(state.score);
+    finalBestEl.textContent = String(bestScore);
+    finalFrogsEl.textContent = String(state.frogsBlasted);
+    finalCoinsEl.textContent = `+${state.coinsEarnedRun}`;
+    newBestBanner.classList.toggle("hidden", !state.isNewBest);
+
+    // Assign medal
+    medalBadge.className = "medal-badge";
+    if (state.score >= 50) {
+      medalBadge.classList.add("medal-emerald");
+      medalEmoji.textContent = "💎";
+      medalName.textContent = "Emerald Legend";
+    } else if (state.score >= 30) {
+      medalBadge.classList.add("medal-gold");
+      medalEmoji.textContent = "🥇";
+      medalName.textContent = "Golden Monkey";
+    } else if (state.score >= 15) {
+      medalBadge.classList.add("medal-silver");
+      medalEmoji.textContent = "🥈";
+      medalName.textContent = "Silver Canopy";
+    } else if (state.score >= 5) {
+      medalBadge.classList.add("medal-bronze");
+      medalEmoji.textContent = "🥉";
+      medalName.textContent = "Bronze Vine";
+    } else {
+      medalBadge.classList.add("medal-none");
+      medalEmoji.textContent = "🌿";
+      medalName.textContent = "Jungle Sprout";
+    }
+
+    gameoverOverlay.classList.remove("hidden");
+    if (state.isNewBest && state.score > 0) {
+      audio.playNewBest();
+    }
+  }
+
+  function spawnLeafBurst(x, y, count, includeGold) {
+    const colors = includeGold
+      ? ["#6be081", "#3ca84f", "#ffe375", "#a4f07a"]
+      : ["#5ed16b", "#2e8f42", "#9be86f", "#ffd766"];
+
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 65 + Math.random() * 190;
+      const isSparkle = includeGold && i % 3 === 0;
+      state.particles.push({
+        kind: isSparkle ? "sparkle" : "leaf",
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        size: isSparkle ? 3 + Math.random() * 2.5 : 5 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 9,
+        color: colors[i % colors.length],
+        life: 0.45 + Math.random() * 0.35,
+        maxLife: 0.8,
+      });
+    }
+  }
+
+  function addPopup(x, y, text, color = "#ffe675", size = 22) {
+    state.popups.push({
+      x,
+      y,
+      text,
+      color,
+      size,
+      life: 0.78,
+      maxLife: 0.78,
+    });
+  }
+
+  function showBiomeToast(name) {
+    biomeToast.textContent = name;
+    biomeToast.classList.remove("hidden");
+    // Restart animation cleanly
+    biomeToast.style.animation = "none";
+    void biomeToast.offsetWidth;
+    biomeToast.style.animation = "";
+    clearTimeout(showBiomeToast._timer);
+    showBiomeToast._timer = setTimeout(() => {
+      biomeToast.classList.add("hidden");
+    }, 2650);
+  }
+
+  function circleIntersectsRect(cx, cy, r, rx, ry, rw, rh) {
+    if (rw <= 0 || rh <= 0) return false;
+    const closestX = Math.max(rx, Math.min(cx, rx + rw));
+    const closestY = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
+  }
+
+  function stepPhysics(dt) {
+    state.time += dt;
+
+    // Smooth biome transition
+    state.biomeProgress += (state.targetBiomeProgress - state.biomeProgress) * Math.min(1, dt * 1.4);
+
+    if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
+    if (state.flashAlpha > 0) state.flashAlpha = Math.max(0, state.flashAlpha - dt * 1.6);
+
+    updateParticlesAndPopups(dt);
+    updateRagdolls(dt);
+
+    if (state.mode === "READY") {
+      // Gentle scenic idle glide in the sunlit jungle
+      const idleSpeed = 85;
+      state.monkey.x += idleSpeed * dt;
+      state.monkey.y = 285 + Math.sin(state.time * 2.7) * 18;
+      state.monkey.angle = Math.cos(state.time * 2.7) * 0.1;
+      state.cameraX = state.monkey.x - Math.min(240, renderer.viewWidth * 0.28);
+
+      // Keep ready scene clear of trees ahead while keeping canopy anchors flowing overhead
+      if (state.trees.length > 0 && state.trees[0].x - state.monkey.x < 380) {
+        const shift = 420;
+        for (const t of state.trees) t.x += shift;
+        for (const b of state.bananas) b.x += shift;
+        for (const f of state.frogs) f.x += shift;
+        for (const r of state.speedRings) r.x += shift;
+        state.nextTreeX += shift;
+      }
+      const lastAnchor = state.anchors[state.anchors.length - 1];
+      const aheadLimit = state.monkey.x + 520;
+      if (!lastAnchor || lastAnchor.x < aheadLimit) {
+        const nextAx = lastAnchor ? Math.max(lastAnchor.x + 155, state.monkey.x + 140) : state.monkey.x + 150;
+        addAnchor(nextAx, 50 + Math.random() * 20);
+      }
+      // Also ensure an anchor exists in the sweet spot before the first tree
+      if (!findBestAnchor()) {
+        addAnchor(state.monkey.x + 155, 56);
+      }
+      ensureWorldGenerated();
+      state.previewAnchor = findBestAnchor();
+      return;
+    }
+
+    if (state.mode === "DYING") {
+      state.deathTimer += dt;
+      const m = state.monkey;
+      m.vy += GRAVITY * 1.15 * dt;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.angle += 7.5 * dt;
+
+      if (m.y >= GROUND_Y - MONKEY_RADIUS) {
+        m.y = GROUND_Y - MONKEY_RADIUS;
+        m.vy = 0;
+        m.vx *= 0.85;
+      }
+
+      if (state.deathTimer >= 0.72) {
+        showGameOver();
+      }
+      return;
+    }
+
+    if (state.mode !== "PLAYING") return;
+
+    const m = state.monkey;
+    const v = state.vine;
+    const baseSpeed = getBaseSpeed();
+
+    // Handle 2.0-second Slow-Down -> Resume-Speed Flight Transformation Buffer!
+    let simDt = dt;
+    if (state.flightTransition.active) {
+      state.flightTransition.timer -= dt;
+      const progress = 1 - Math.max(0, state.flightTransition.timer) / state.flightTransition.duration;
+      // Smooth slow-mo curve: 1.0 -> 0.22 slow-mo during transform -> smoothly ramps back to 1.0!
+      let timeScale = 0.22;
+      if (progress < 0.22) {
+        const k = progress / 0.22;
+        timeScale = 1.0 - 0.78 * (k * k * (3 - 2 * k));
+      } else if (progress > 0.72) {
+        const k = (progress - 0.72) / 0.28;
+        timeScale = 0.22 + 0.78 * (k * k * (3 - 2 * k));
+      }
+      simDt = dt * timeScale;
+
+      // Keep monkey hovering safely & smoothly during the 2-second animation buffer
+      m.invulnTimer = Math.max(m.invulnTimer, 0.3);
+      m.vy += (285 - m.y) * 2.2 * dt;
+      m.vy *= Math.pow(0.08, dt);
+      m.vx += (baseSpeed * 1.25 - m.vx) * 2.5 * dt;
+      m.x += m.vx * simDt;
+      m.y = Math.max(CEILING_Y + 24, Math.min(GROUND_Y - 50, m.y + m.vy * dt));
+      m.angle += (0 - m.angle) * Math.min(1, dt * 8);
+
+      const desiredAnchorX = Math.min(270, renderer.viewWidth * 0.27);
+      state.cameraX = m.x - desiredAnchorX;
+      ensureWorldGenerated();
+
+      if (state.flightTransition.timer <= 0) {
+        finishFlightTransition();
+      }
+      return;
+    }
+
+    // Cooldowns, invulnerability & gun animations
+    if (state.shootCooldown > 0) state.shootCooldown = Math.max(0, state.shootCooldown - dt);
+    if (m.gunRecoil > 0) m.gunRecoil = Math.max(0, m.gunRecoil - dt * 6.5);
+    if (m.muzzleFlash > 0) m.muzzleFlash = Math.max(0, m.muzzleFlash - dt);
+    if (m.invulnTimer > 0) m.invulnTimer = Math.max(0, m.invulnTimer - dt);
+    if (state.shootHudFlash > 0) {
+      state.shootHudFlash = Math.max(0, state.shootHudFlash - dt);
+      if (state.shootHudFlash === 0) controlPill.classList.remove("shooting");
+    }
+
+    // Live gun aiming orientation
+    const desiredAim = computeAimAngle(state.aim.hasPointer);
+    m.aimAngle += (desiredAim - m.aimAngle) * Math.min(1, dt * 16);
+
+    // Rapid fire while shoot button/key is held
+    if (state.shootHeld && state.shootCooldown <= 0) {
+      fireGun(state.aim.hasPointer);
+    }
+
+    // Speed Boost meter & timers
+    if (state.boost.ringTimer > 0) {
+      state.boost.ringTimer = Math.max(0, state.boost.ringTimer - dt);
+    }
+    if (state.boost.active) {
+      state.boost.minBurstTimer = Math.max(0, state.boost.minBurstTimer - dt);
+      state.boost.charge = Math.max(0, state.boost.charge - 42 * state.loadout.stats.boostDrainMult * dt);
+      if (state.boost.charge <= 0 || (!state.boostHeld && state.boost.minBurstTimer <= 0)) {
+        state.boost.active = false;
+      }
+    } else if (state.boost.ringTimer <= 0) {
+      // Gentle passive trickle charge
+      state.boost.charge = Math.min(100, state.boost.charge + 4.5 * state.loadout.stats.boostChargeMult * dt);
+    }
+    const isBoosting = state.boost.active || state.boost.ringTimer > 0;
+    updateBoostHud();
+
+    const effectiveSpeed = isBoosting
+      ? baseSpeed * 1.98
+      : state.flightMode
+      ? baseSpeed * 1.28
+      : baseSpeed;
+
+    // Emit supersonic cyan/gold jet sparks while boosting
+    if (isBoosting && Math.random() < 0.45) {
+      state.particles.push({
+        kind: "sparkle",
+        x: m.x - 16,
+        y: m.y + (Math.random() - 0.5) * 14,
+        vx: -120 - Math.random() * 140,
+        vy: (Math.random() - 0.5) * 60,
+        size: 2.5 + Math.random() * 2.8,
+        rot: 0,
+        vrot: 0,
+        color: Math.random() < 0.5 ? "#74f7ff" : "#ffe675",
+        life: 0.24,
+        maxLife: 0.24,
+      });
+    }
+
+    if (state.flightMode) {
+      // === GEOMETRY DASH SHIP / JETPACK JOYRIDE FLIGHT PHYSICS ===
+      // Hold SPACE (or touch) -> Jet Thrust UP! Release -> Crisp Gravity pulls DOWN!
+      if (state.inputHeld) {
+        m.vy -= 1480 * dt;
+        // Jetpack exhaust flame embers streaming downward-left
+        if (Math.random() < 0.65) {
+          state.particles.push({
+            kind: "sparkle",
+            x: m.x - 20 + (Math.random() - 0.5) * 6,
+            y: m.y + 6 + (Math.random() - 0.5) * 6,
+            vx: -140 - Math.random() * 120,
+            vy: 90 + Math.random() * 130,
+            size: 2.6 + Math.random() * 2.8,
+            rot: 0,
+            vrot: 0,
+            color: Math.random() < 0.45 ? "#9efcff" : Math.random() < 0.7 ? "#ffaa33" : "#ff5e2b",
+            life: 0.22,
+            maxLife: 0.22,
+          });
+        }
+      } else {
+        m.vy += 1180 * dt;
+      }
+
+      // Smooth controllable vertical speed cap (classic GD ship / Jetpack Joyride precision!)
+      m.vy = Math.max(-360, Math.min(360, m.vy));
+      m.vx += (effectiveSpeed - m.vx) * 5.2 * dt;
+
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+
+      // Plane/Ship pitch tilts cleanly with climb/dive!
+      const targetAngle = Math.max(-0.58, Math.min(0.58, Math.atan2(m.vy, Math.max(160, m.vx)) * 0.85));
+      m.angle += (targetAngle - m.angle) * Math.min(1, dt * 15);
+    } else {
+      // === VINE SWINGING & GLIDING PHYSICS ===
+      // If player is holding input and not waiting for release after an auto-release, stay swinging
+      if (state.inputHeld && !state.waitingForRelease && !v.active) {
+        attachVine();
+      }
+
+      if (v.active && v.anchor) {
+        v.attachAnim += dt;
+        v.holdDuration += dt;
+
+        const ax = v.anchor.x;
+        const ay = v.anchor.y;
+
+        // Apply gravity (lighter during speed boost for silky supersonic swings)
+        m.vy += (isBoosting ? GRAVITY * 0.55 : GRAVITY) * dt;
+
+        // Compute current radial & forward tangent vectors
+        let dx = m.x - ax;
+        let dy = m.y - ay;
+        let dist = Math.hypot(dx, dy) || 1;
+        let rx = dx / dist;
+        let ry = dy / dist;
+        let tx = ry; // Forward right-and-up swing tangent in +y down coords
+        let ty = -rx;
+
+        // Rhythmic monkey swing pump scaled by equipped Skin & Armor Swing Strength!
+        const swingAngle = Math.atan2(dx, dy);
+        const vt = m.vx * tx + m.vy * ty;
+        const strength = state.loadout.stats.swingStrength;
+        const minVt = Math.max(effectiveSpeed * 1.16, 298 * Math.min(1.25, strength));
+        if (vt < minVt) {
+          const pumpAccel = (isBoosting ? 1350 : 820) * strength;
+          m.vx += tx * pumpAccel * dt;
+          m.vy += ty * pumpAccel * dt;
+        } else if (Math.abs(swingAngle) < 0.58 && vt < (isBoosting ? 640 : 465 * strength)) {
+          // Subtle extra kick through the bottom of the arc
+          m.vx += tx * 165 * strength * dt;
+          m.vy += ty * 165 * strength * dt;
+        }
+
+        // Cap extreme tangential speed
+        const maxVt = isBoosting ? 680 : 535;
+        const newVt = m.vx * tx + m.vy * ty;
+        if (newVt > maxVt) {
+          const excess = newVt - maxVt;
+          m.vx -= tx * excess;
+          m.vy -= ty * excess;
+        }
+
+        // Smooth elastic reel-in toward comfortable swing arc (faster when catching a deep dive)
+        if (v.length > v.targetLength) {
+          const reelSpeed = v.length > 355 ? 290 : 175;
+          v.length = Math.max(v.targetLength, v.length - reelSpeed * dt);
+        }
+
+        // Integrate position
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+
+        // Enforce taut vine constraint on circle of radius v.length
+        dx = m.x - ax;
+        dy = m.y - ay;
+        dist = Math.hypot(dx, dy) || 1;
+        rx = dx / dist;
+        ry = dy / dist;
+
+        m.x = ax + rx * v.length;
+        m.y = ay + ry * v.length;
+
+        // Remove radial velocity component
+        const vr = m.vx * rx + m.vy * ry;
+        m.vx -= vr * rx;
+        m.vy -= vr * ry;
+
+        // Smooth dynamic swing tilt
+        const targetAngle = Math.max(-0.72, Math.min(0.68, Math.atan2(m.vy, Math.max(80, m.vx)) * 0.72));
+        m.angle += (targetAngle - m.angle) * Math.min(1, dt * 14);
+
+        // Auto-release safely before swinging backwards or hitting upper canopy
+        const updatedAngle = Math.atan2(m.x - ax, m.y - ay);
+        if (updatedAngle > 1.08 || m.y < CEILING_Y + 24) {
+          releaseVine(true);
+        }
+      } else {
+        // Free-flight soaring / gliding with flying monkey wings!
+        if (isBoosting) {
+          // Turbo afterburner flight: dramatically reduced gravity & snappy horizontal surge!
+          m.vy += GRAVITY * 0.28 * dt;
+          m.vy *= Math.pow(0.28, dt); // damp vertical drift into a sleek laser dash
+          m.vx += (effectiveSpeed - m.vx) * 6.5 * dt;
+        } else {
+          m.vy += GRAVITY * dt;
+
+          // Wing-glider air cushion when descending so free fall feels graceful & controllable
+          if (m.vy > 240) {
+            m.vy -= (m.vy - 240) * 3.1 * dt;
+          }
+          if (m.vy > 430) m.vy = 430;
+
+          // Ease horizontal slingshot burst smoothly back toward cruise speed
+          m.vx += (baseSpeed - m.vx) * 1.9 * dt;
+        }
+
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+
+        const targetAngle = Math.max(-0.65, Math.min(0.75, Math.atan2(m.vy, Math.max(120, m.vx)) * 0.72));
+        m.angle += (targetAngle - m.angle) * Math.min(1, dt * 10);
+      }
+    }
+
+    // Soft ceiling slide (just like classic Flappy Bird — sky doesn't kill you)
+    if (m.y < CEILING_Y) {
+      m.y = CEILING_Y;
+      if (m.vy < 0) m.vy = 0;
+    }
+
+    // Update speed/glide ribbon trail
+    if (state.time % 0.018 < dt) {
+      m.trail.push({ x: m.x - 10, y: m.y });
+      if (m.trail.length > 14) m.trail.shift();
+    }
+
+    // Smooth camera anchor (keeps monkey at ~27% from left edge so upcoming trees are crystal clear)
+    const desiredAnchorX = Math.min(270, renderer.viewWidth * 0.27);
+    state.cameraX = m.x - desiredAnchorX;
+
+    ensureWorldGenerated();
+    state.previewAnchor = findBestAnchor();
+
+    // Check Ground Collision
+    if (m.y + MONKEY_RADIUS >= GROUND_Y) {
+      m.y = GROUND_Y - MONKEY_RADIUS;
+      if (m.invulnTimer > 0) {
+        m.vy = -210;
+      } else {
+        triggerCrash("ground");
+        if (state.mode !== "PLAYING") return;
+      }
+    }
+
+    // Check Tree Collisions & Scoring
+    for (const tree of state.trees) {
+      const topH = tree.gapY - tree.gapH / 2;
+      const botY = tree.gapY + tree.gapH / 2;
+
+      // Slightly inset hitboxes for super-fair organic feel
+      const hitTop = circleIntersectsRect(
+        m.x,
+        m.y,
+        MONKEY_RADIUS,
+        tree.x + 5,
+        -60,
+        tree.width - 10,
+        topH + 55
+      );
+      const hitBot = circleIntersectsRect(
+        m.x,
+        m.y,
+        MONKEY_RADIUS,
+        tree.x + 5,
+        botY + 5,
+        tree.width - 10,
+        GROUND_Y - botY
+      );
+
+      if (hitTop || hitBot) {
+        triggerCrash(hitTop ? "top" : "bot");
+        if (state.mode !== "PLAYING") return;
+      }
+
+      // Score increment + Coins earned when monkey clears tree center!
+      if (!tree.passed && m.x > tree.x + tree.width * 0.5) {
+        tree.passed = true;
+        audio.playScore(state.score + 1);
+        const c = awardCoins(1, m.x + 12, m.y - 12, false);
+        addScore(1, m.x + 12, m.y - 34, `+1 · +${c}🪙`, "#ffe880");
+      }
+    }
+
+    // Update Flight / Boost Portal Rings
+    for (const ring of state.speedRings) {
+      if (ring.triggered) continue;
+      const dx = (m.x - ring.x) / (ring.radius * 0.72);
+      const dy = (m.y - ring.y) / (ring.radius * 1.08);
+      if (dx * dx + dy * dy <= 1) {
+        ring.triggered = true;
+        enterFlightMode();
+        state.particles.push({
+          kind: "ring",
+          x: ring.x,
+          y: ring.y,
+          vx: 0,
+          vy: 0,
+          size: 30,
+          rot: 0,
+          vrot: 0,
+          color: "#6ef8ff",
+          life: 0.38,
+          maxLife: 0.38,
+        });
+      }
+    }
+
+    // Update Evil Tree Frogs (movement, venom spitting, and monkey contact)
+    for (const frog of state.frogs) {
+      if (!frog.alive) continue;
+
+      if (frog.kind === "hopper") {
+        // Bouncy frog hop arc between branches
+        const cycle = Math.abs(Math.sin(state.time * frog.speed + frog.phase));
+        frog.y = frog.baseY - cycle * frog.amp;
+      } else {
+        frog.y = frog.baseY + Math.sin(state.time * frog.speed + frog.phase) * frog.amp;
+      }
+
+      // Spitter frog telegraphs & spits a slow venom orb when monkey approaches
+      if (frog.kind === "spitter") {
+        const distAhead = frog.x - m.x;
+        if (distAhead > 110 && distAhead < 560) {
+          frog.spitCooldown -= dt;
+          frog.charging = frog.spitCooldown < 0.45 ? 1 - Math.max(0, frog.spitCooldown) / 0.45 : 0;
+          if (frog.spitCooldown <= 0) {
+            frog.spitCooldown = 2.05;
+            frog.charging = 0;
+            const ang = Math.atan2(m.y - frog.y, m.x - frog.x);
+            // Clamp spit angle mostly leftward so it stays readable & fair
+            const clampedVy = Math.max(-135, Math.min(135, Math.sin(ang) * 240));
+            state.venomOrbs.push({
+              x: frog.x - 16,
+              y: frog.y + 2,
+              vx: -230,
+              vy: clampedVy,
+              life: 3.2,
+            });
+            audio.playFrogSpit();
+          }
+        } else {
+          frog.charging = 0;
+        }
+      }
+
+      // Monkey vs Evil Tree Frog collision
+      const dFrog = Math.hypot(m.x - frog.x, m.y - frog.y);
+      if (dFrog < MONKEY_RADIUS + 16) {
+        if (isBoosting) {
+          blastFrog(frog, true, m.vx, m.vy);
+        } else if (state.flightMode) {
+          blastFrog(frog, true, m.vx, m.vy);
+          triggerCrash("frog");
+        } else {
+          triggerCrash("frog");
+          if (state.mode !== "PLAYING") return;
+        }
+      }
+    }
+
+    // Update Blaster Bullets
+    for (let i = state.bullets.length - 1; i >= 0; i--) {
+      const b = state.bullets[i];
+      b.life -= dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (b.life <= 0 || b.y < -30 || b.y > GROUND_Y) {
+        state.bullets.splice(i, 1);
+        continue;
+      }
+
+      // Check Bullet vs Evil Tree Frogs (supports piercing Railgun & explosive Dragon Launcher!)
+      let bulletConsumed = false;
+      for (const frog of state.frogs) {
+        if (!frog.alive) continue;
+        if (b.hitIds && b.hitIds.includes(frog.id)) continue;
+        if (Math.hypot(b.x - frog.x, b.y - frog.y) < 26) {
+          if (b.explosive > 0) {
+            triggerDragonSplash(b.x, b.y, b.explosive, b.knockback || 1.8);
+            bulletConsumed = true;
+            break;
+          }
+          blastFrog(frog, false, b.vx * (b.knockback || 1), b.vy * (b.knockback || 1));
+          if (b.pierce) {
+            b.hitIds.push(frog.id);
+          } else {
+            bulletConsumed = true;
+            break;
+          }
+        }
+      }
+      if (bulletConsumed) {
+        state.bullets.splice(i, 1);
+        continue;
+      }
+
+      // Bullets can shoot down Venom Orbs mid-air!
+      for (let j = state.venomOrbs.length - 1; j >= 0; j--) {
+        const orb = state.venomOrbs[j];
+        if (Math.hypot(b.x - orb.x, b.y - orb.y) < 18) {
+          state.venomOrbs.splice(j, 1);
+          addBoostCharge(12);
+          spawnLeafBurst(orb.x, orb.y, 7, true);
+          addPopup(orb.x, orb.y - 10, "ZAP!", "#c8ff59", 17);
+          if (b.explosive > 0) {
+            triggerDragonSplash(orb.x, orb.y, b.explosive, b.knockback || 1.8);
+            bulletConsumed = true;
+            break;
+          }
+          if (!b.pierce) {
+            bulletConsumed = true;
+            break;
+          }
+        }
+      }
+      if (bulletConsumed) {
+        state.bullets.splice(i, 1);
+        continue;
+      }
+
+      // Stop bullet on solid tree trunks (Dragon rockets explode on bark too!)
+      for (const tree of state.trees) {
+        const topH = tree.gapY - tree.gapH / 2;
+        const botY = tree.gapY + tree.gapH / 2;
+        if (
+          circleIntersectsRect(b.x, b.y, 4, tree.x + 4, -60, tree.width - 8, topH + 56) ||
+          circleIntersectsRect(b.x, b.y, 4, tree.x + 4, botY + 4, tree.width - 8, GROUND_Y - botY)
+        ) {
+          if (b.explosive > 0) {
+            triggerDragonSplash(b.x, b.y, b.explosive, b.knockback || 1.8);
+          } else {
+            spawnLeafBurst(b.x, b.y, 4, false);
+          }
+          bulletConsumed = true;
+          break;
+        }
+      }
+      if (bulletConsumed) {
+        state.bullets.splice(i, 1);
+      }
+    }
+
+    // Update Frog Venom Orbs
+    for (let i = state.venomOrbs.length - 1; i >= 0; i--) {
+      const orb = state.venomOrbs[i];
+      orb.life -= dt;
+      orb.x += orb.vx * dt;
+      orb.y += orb.vy * dt;
+
+      if (orb.life <= 0 || orb.x < state.cameraX - 60 || orb.y > GROUND_Y || orb.y < 0) {
+        state.venomOrbs.splice(i, 1);
+        continue;
+      }
+
+      if (Math.hypot(m.x - orb.x, m.y - orb.y) < MONKEY_RADIUS + 7) {
+        if (isBoosting) {
+          state.venomOrbs.splice(i, 1);
+          spawnBoostBurst(orb.x, orb.y, 8);
+        } else {
+          state.venomOrbs.splice(i, 1);
+          triggerCrash("orb");
+          if (state.mode !== "PLAYING") return;
+        }
+      }
+    }
+
+    // Check Golden Banana Pickups (+Boost + 5 Coins!)
+    for (const b of state.bananas) {
+      if (b.collected) continue;
+      const dist = Math.hypot(m.x - b.x, m.y - b.y);
+      if (dist < MONKEY_RADIUS + 20) {
+        b.collected = true;
+        state.bananasCollected += 1;
+        addBoostCharge(25);
+        const c = awardCoins(5, b.x, b.y - 16, false);
+        audio.playBanana();
+        spawnLeafBurst(b.x, b.y, 10, true);
+        addPopup(b.x, b.y - 16, `🍌 +${c}🪙`, "#ffe675", 20);
+      }
+    }
+  }
+
+  function updateParticlesAndPopups(dt) {
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      if (p.kind !== "ring") {
+        p.vy += 260 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vrot * dt;
+      }
+    }
+
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const pop = state.popups[i];
+      pop.life -= dt;
+      pop.y -= 42 * dt;
+      if (pop.life <= 0) {
+        state.popups.splice(i, 1);
+      }
+    }
+  }
+
+  // --- Input Handling (Spacebar Hold/Release + Mouse/Touch Hold/Release) ---
+  function handleHoldStart(fromCanvasOrKey = true) {
+    audio.ensureContext();
+    state.inputHeld = true;
+    state.waitingForRelease = false;
+    touchSwingBtn.classList.add("active");
+
+    if (state.mode === "READY") {
+      startGame(fromCanvasOrKey);
+      return;
+    }
+
+    if (state.mode === "GAMEOVER") {
+      resetWorld(false);
+      attachVine();
+      return;
+    }
+
+    if (state.mode === "PLAYING") {
+      if (state.flightMode) {
+        controlPill.classList.add("holding");
+        controlStateText.textContent = "Flying Up!";
+      } else {
+        attachVine();
+      }
+    }
+  }
+
+  function handleHoldEnd() {
+    state.inputHeld = false;
+    state.waitingForRelease = false;
+    touchSwingBtn.classList.remove("active");
+    if (state.mode === "PLAYING") {
+      if (state.flightMode) {
+        controlPill.classList.remove("holding");
+        controlStateText.textContent = "Hold: Fly Up";
+      } else {
+        releaseVine(false);
+      }
+    }
+  }
+
+  function togglePause() {
+    if (state.mode === "PLAYING") {
+      state.mode = "PAUSED";
+      state.inputHeld = false;
+      releaseVine(false);
+      pauseOverlay.classList.remove("hidden");
+      pauseIcon.textContent = "▶";
+    } else if (state.mode === "PAUSED") {
+      state.mode = "PLAYING";
+      pauseOverlay.classList.add("hidden");
+      pauseIcon.textContent = "❚❚";
+    }
+  }
+
+  // --- In-Game Store Modal Controller ---
+  function openShop() {
+    if (state.shopOpen) return;
+    state.shopOpen = true;
+    state.modeBeforeShop = state.mode;
+    if (state.mode === "PLAYING") {
+      state.mode = "PAUSED";
+      state.inputHeld = false;
+      state.shootHeld = false;
+      releaseVine(false);
+    }
+    shopOverlay.classList.remove("hidden");
+    renderShopItems();
+  }
+
+  function closeShop() {
+    if (!state.shopOpen) return;
+    state.shopOpen = false;
+    shopOverlay.classList.add("hidden");
+    if (state.modeBeforeShop === "PLAYING") {
+      state.mode = "PLAYING";
+      pauseIcon.textContent = "❚❚";
+    }
+    state.modeBeforeShop = null;
+  }
+
+  function renderShopItems() {
+    const coins = shop.getCoins();
+    if (shopCoinBalance) shopCoinBalance.textContent = String(coins);
+
+    const st = shop.getCombinedStats();
+    if (statSpeedEl) statSpeedEl.textContent = `${Math.round(st.speedMult * 100)}%`;
+    if (statPowerEl) statPowerEl.textContent = `${st.knockback.toFixed(1)}x`;
+    if (statShieldsEl) statShieldsEl.textContent = String(st.maxShields);
+
+    shopTabBtns.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === shop.activeTab);
+    });
+
+    if (!shopItemsList || typeof document.createElement !== "function") return;
+    shopItemsList.innerHTML = "";
+
+    const items = window.SHOP_CATALOG[shop.activeTab] || [];
+    for (const item of items) {
+      const owned = shop.isOwned(shop.activeTab, item.id);
+      const equipped = shop.isEquipped(shop.activeTab, item.id);
+
+      const row = document.createElement("div");
+      row.className = `shop-item${equipped ? " equipped" : ""}`;
+
+      const iconBox = document.createElement("div");
+      iconBox.className = "shop-item-icon";
+      iconBox.textContent = item.icon;
+
+      const info = document.createElement("div");
+      info.className = "shop-item-info";
+      info.innerHTML = `
+        <div class="shop-item-name">${item.name}</div>
+        <div class="shop-item-desc">${item.desc}</div>
+        <div class="shop-item-stats">${item.statsText}</div>
+      `;
+
+      const btn = document.createElement("button");
+      if (equipped) {
+        btn.className = "shop-buy-btn equipped";
+        btn.textContent = "✓ EQUIPPED";
+        btn.disabled = true;
+      } else if (owned) {
+        btn.className = "shop-buy-btn equip";
+        btn.textContent = "EQUIP";
+      } else {
+        btn.className = "shop-buy-btn buy";
+        btn.textContent = `🪙 ${item.price}`;
+        if (coins < item.price) btn.disabled = true;
+      }
+
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const res = shop.buyOrEquip(shop.activeTab, item.id);
+        if (res.ok) {
+          if (res.action === "purchased") {
+            audio.playPurchase();
+          } else {
+            audio.playCoin();
+          }
+        }
+      });
+
+      row.appendChild(iconBox);
+      row.appendChild(info);
+      row.appendChild(btn);
+      shopItemsList.appendChild(row);
+    }
+  }
+
+  shopTabBtns.forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      shop.activeTab = btn.dataset.tab;
+      renderShopItems();
+    });
+  });
+
+  if (btnShopHud) btnShopHud.addEventListener("click", (e) => { e.stopPropagation(); state.shopOpen ? closeShop() : openShop(); });
+  if (btnShopStart) btnShopStart.addEventListener("click", (e) => { e.stopPropagation(); openShop(); });
+  if (btnShopGameover) btnShopGameover.addEventListener("click", (e) => { e.stopPropagation(); openShop(); });
+  if (btnShopClose) btnShopClose.addEventListener("click", (e) => { e.stopPropagation(); closeShop(); });
+  if (shopOverlay) {
+    shopOverlay.addEventListener("click", (e) => {
+      if (e.target === shopOverlay) closeShop();
+    });
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (state.shopOpen) {
+      if (e.code === "Escape" || e.code === "KeyS") {
+        e.preventDefault();
+        closeShop();
+      }
+      return;
+    }
+
+    if (e.code === "KeyS" && (state.mode === "READY" || state.mode === "GAMEOVER" || state.mode === "PAUSED")) {
+      e.preventDefault();
+      openShop();
+      return;
+    }
+
+    if (e.code === "Space" || e.key === " ") {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (state.mode === "PAUSED") {
+        togglePause();
+        return;
+      }
+      handleHoldStart(true);
+    } else if (e.code === "KeyF" || e.code === "KeyJ" || e.code === "KeyZ" || e.code === "Enter") {
+      if (state.mode === "PLAYING") {
+        e.preventDefault();
+        state.shootHeld = true;
+        if (!e.repeat) fireGun(false);
+      }
+    } else if (
+      e.code === "ShiftLeft" ||
+      e.code === "ShiftRight" ||
+      e.code === "KeyE" ||
+      e.code === "ArrowRight"
+    ) {
+      if (state.mode === "PLAYING") {
+        e.preventDefault();
+        state.boostHeld = true;
+        if (!e.repeat) activateBoost();
+      }
+    } else if (e.code === "KeyP" || e.code === "Escape") {
+      if (state.mode === "PLAYING" || state.mode === "PAUSED") {
+        togglePause();
+      }
+    } else if (e.code === "KeyR") {
+      if (state.mode === "PLAYING" || state.mode === "GAMEOVER" || state.mode === "PAUSED") {
+        resetWorld(false);
+      }
+    } else if (e.code === "KeyM") {
+      const muted = audio.toggleMute();
+      muteIcon.textContent = muted ? "🔇" : "🔊";
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "Space" || e.key === " ") {
+      e.preventDefault();
+      handleHoldEnd();
+    } else if (e.code === "KeyF" || e.code === "KeyJ" || e.code === "KeyZ" || e.code === "Enter") {
+      state.shootHeld = false;
+    } else if (
+      e.code === "ShiftLeft" ||
+      e.code === "ShiftRight" ||
+      e.code === "KeyE" ||
+      e.code === "ArrowRight"
+    ) {
+      state.boostHeld = false;
+    }
+  });
+
+  // Mouse aiming & shooting on Canvas (Left-Click shoots toward cursor; Right-Click triggers Speed Boost!)
+  canvas.addEventListener("pointermove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    state.aim.hasPointer = true;
+    state.aim.screenX = (e.clientX - rect.left) / renderer.scale;
+    state.aim.screenY = (e.clientY - rect.top) / renderer.scale;
+  });
+
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+  });
+
+  // Multi-touch pointer tracking for phone play!
+  let canvasSwingPointerId = null;
+  let canvasShootPointerId = null;
+
+  canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    const isTouch = e.pointerType === "touch";
+
+    if (!isTouch) {
+      state.aim.hasPointer = true;
+      state.aim.screenX = (e.clientX - rect.left) / renderer.scale;
+      state.aim.screenY = (e.clientY - rect.top) / renderer.scale;
+    } else {
+      // On phone, reveal mobile controls automatically on first touch
+      if (state.mode === "PLAYING") mobileControls.classList.remove("hidden");
+    }
+
+    if (e.button === 2) {
+      state.boostHeld = true;
+      activateBoost();
+      return;
+    }
+
+    if (!isTouch && e.button !== undefined && e.button !== 0) return;
+
+    if (state.mode === "PLAYING") {
+      if (isTouch && relX < 0.55) {
+        // Left half of phone screen = Hold Swing / Hold Fly!
+        canvasSwingPointerId = e.pointerId;
+        handleHoldStart(true);
+      } else {
+        // Desktop Left-Click or right half of phone screen = Shoot Blaster!
+        canvasShootPointerId = e.pointerId;
+        state.shootHeld = true;
+        if (isTouch) {
+          state.aim.hasPointer = false; // Use smart frog lock-on on touch!
+          fireGun(false);
+        } else {
+          fireGun(true);
+        }
+      }
+    } else {
+      canvasSwingPointerId = e.pointerId;
+      handleHoldStart(true);
+    }
+  });
+
+  window.addEventListener("pointerup", (e) => {
+    if (e.button === 2) {
+      state.boostHeld = false;
+      return;
+    }
+    if (e.pointerId === canvasSwingPointerId || (canvasSwingPointerId === null && state.inputHeld && e.pointerType !== "touch")) {
+      canvasSwingPointerId = null;
+      handleHoldEnd();
+    }
+    if (e.pointerId === canvasShootPointerId || (canvasShootPointerId === null && state.shootHeld && e.pointerType !== "touch")) {
+      canvasShootPointerId = null;
+      state.shootHeld = false;
+    }
+  });
+
+  window.addEventListener("pointercancel", (e) => {
+    if (e.pointerId === canvasSwingPointerId) {
+      canvasSwingPointerId = null;
+      handleHoldEnd();
+    }
+    if (e.pointerId === canvasShootPointerId) {
+      canvasShootPointerId = null;
+      state.shootHeld = false;
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    canvasSwingPointerId = null;
+    canvasShootPointerId = null;
+    state.shootHeld = false;
+    state.boostHeld = false;
+    if (state.inputHeld) handleHoldEnd();
+  });
+
+  // Dedicated Mobile Multi-Touch Pad Listeners
+  touchSwingBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handleHoldStart(true);
+  });
+  touchSwingBtn.addEventListener("pointerup", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handleHoldEnd();
+  });
+  touchSwingBtn.addEventListener("pointercancel", (e) => {
+    e.stopPropagation();
+    handleHoldEnd();
+  });
+
+  touchShootBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    state.aim.hasPointer = false;
+    state.shootHeld = true;
+    touchShootBtn.classList.add("active");
+    fireGun(false);
+  });
+  touchShootBtn.addEventListener("pointerup", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    state.shootHeld = false;
+    touchShootBtn.classList.remove("active");
+  });
+  touchShootBtn.addEventListener("pointercancel", (e) => {
+    e.stopPropagation();
+    state.shootHeld = false;
+    touchShootBtn.classList.remove("active");
+  });
+
+  touchBoostBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    state.boostHeld = true;
+    touchBoostBtn.classList.add("active");
+    activateBoost();
+  });
+  touchBoostBtn.addEventListener("pointerup", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    state.boostHeld = false;
+    touchBoostBtn.classList.remove("active");
+  });
+  touchBoostBtn.addEventListener("pointercancel", (e) => {
+    e.stopPropagation();
+    state.boostHeld = false;
+    touchBoostBtn.classList.remove("active");
+  });
+
+  // UI Buttons (pointerdown on Start lets players click-and-hold straight into a swing!)
+  btnStart.addEventListener("pointerdown", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handleHoldStart(true);
+  });
+
+  btnStart.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (state.mode === "READY") startGame(false);
+  });
+
+  btnRetry.addEventListener("pointerdown", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handleHoldStart(true);
+  });
+
+  btnRetry.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (state.mode === "GAMEOVER") resetWorld(false);
+  });
+
+  btnPause.addEventListener("click", (e) => {
+    e.stopPropagation();
+    togglePause();
+  });
+
+  btnResume.addEventListener("click", (e) => {
+    e.stopPropagation();
+    togglePause();
+  });
+
+  btnRestartPause.addEventListener("click", (e) => {
+    e.stopPropagation();
+    resetWorld(false);
+  });
+
+  btnMute.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const muted = audio.toggleMute();
+    muteIcon.textContent = muted ? "🔇" : "🔊";
+  });
+
+  // Resize & Main Loop
+  function handleResize() {
+    renderer.resize();
+  }
+
+  window.addEventListener("resize", handleResize);
+  handleResize();
+  resetWorld(true);
+
+  let lastTime = performance.now();
+  let accumulator = 0;
+
+  function loop(now) {
+    const frameDt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (state.mode !== "PAUSED") {
+      accumulator += frameDt;
+      while (accumulator >= FIXED_DT) {
+        stepPhysics(FIXED_DT);
+        accumulator -= FIXED_DT;
+      }
+    }
+
+    renderer.render(state);
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
