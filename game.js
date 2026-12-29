@@ -371,13 +371,28 @@
     }
   }
 
-  function updateBoostHud() {
-    const pct = Math.max(0, Math.min(100, state.boost.charge));
-    boostBarFill.style.width = `${pct.toFixed(1)}%`;
+  let lastHudBoostPct = -1;
+  let lastHudBoostActive = null;
+  let lastHudBoostReady = null;
+
+  function updateBoostHud(force = false) {
+    const pct = Math.round(Math.max(0, Math.min(100, state.boost.charge)) * 2) / 2;
     const isBoostOn = state.boost.active || state.boost.ringTimer > 0;
-    boostMeterWrap.classList.toggle("active", isBoostOn);
-    boostMeterWrap.classList.toggle("ready", !isBoostOn && pct >= 22);
-    controlPill.classList.toggle("boosting", isBoostOn);
+    const isReady = !isBoostOn && pct >= 22;
+
+    if (force || pct !== lastHudBoostPct) {
+      lastHudBoostPct = pct;
+      boostBarFill.style.width = `${pct}%`;
+    }
+    if (force || isBoostOn !== lastHudBoostActive) {
+      lastHudBoostActive = isBoostOn;
+      boostMeterWrap.classList.toggle("active", isBoostOn);
+      controlPill.classList.toggle("boosting", isBoostOn);
+    }
+    if (force || isReady !== lastHudBoostReady) {
+      lastHudBoostReady = isReady;
+      boostMeterWrap.classList.toggle("ready", isReady);
+    }
   }
 
   function addBoostCharge(amount) {
@@ -1098,23 +1113,18 @@
     state.vine.attachAnim = 0;
     state.vine.holdDuration = 0;
 
-    // Small immediate upward-tangential snap so catching a dive feels crisp
-    if (m.vy > 190) {
-      m.vy *= 0.62;
-    }
-
-    // Ensure healthy forward momentum right on latch
+    // Preserve full forward momentum seamlessly into the swing tangent (zero horizontal slowdown hitch!)
     const rx = dx / (dist || 1);
     const ry = dy / (dist || 1);
     const tx = ry;
     const ty = -rx;
-    const vt = m.vx * tx + m.vy * ty;
-    const minInitVt = Math.max(getBaseSpeed() * 1.05, 255);
-    if (vt < minInitVt) {
-      const boost = minInitVt - vt;
-      m.vx += tx * boost * 0.72;
-      m.vy += ty * boost * 0.72;
-    }
+    const currentVx = Math.max(m.vx, getBaseSpeed());
+    const desiredVt = Math.min(
+      520,
+      Math.max(m.vx * tx + m.vy * ty, currentVx / Math.max(0.62, tx), getBaseSpeed() * 1.18)
+    );
+    m.vx = tx * desiredVt;
+    m.vy = ty * desiredVt;
 
     audio.playVineGrab();
     spawnLeafBurst(anchor.x, anchor.y, 9, true);
@@ -1483,7 +1493,6 @@
       state.boost.charge = Math.min(100, state.boost.charge + 4.5 * state.loadout.stats.boostChargeMult * dt);
     }
     const isBoosting = state.boost.active || state.boost.ringTimer > 0;
-    updateBoostHud();
 
     const effectiveSpeed = isBoosting
       ? baseSpeed * 1.98
@@ -2386,6 +2395,10 @@
 
   let lastTime = performance.now();
   let accumulator = 0;
+  let prevRenderX = state.monkey.x;
+  let prevRenderY = state.monkey.y;
+  let prevRenderAngle = state.monkey.angle;
+  let prevCameraX = state.cameraX;
 
   function loop(now) {
     const frameDt = Math.min(0.05, (now - lastTime) / 1000);
@@ -2394,12 +2407,39 @@
     if (state.mode !== "PAUSED") {
       accumulator += frameDt;
       while (accumulator >= FIXED_DT) {
+        prevRenderX = state.monkey.x;
+        prevRenderY = state.monkey.y;
+        prevRenderAngle = state.monkey.angle;
+        prevCameraX = state.cameraX;
         stepPhysics(FIXED_DT);
         accumulator -= FIXED_DT;
       }
     }
 
+    // Sync Boost DOM bar at most once per animation frame (never 120x/sec!)
+    updateBoostHud();
+
+    // Smooth sub-frame interpolation so 60Hz/120Hz scrolling & swinging has zero micro-judder
+    const alpha = state.mode === "PAUSED" ? 1 : accumulator / FIXED_DT;
+    const savedX = state.monkey.x;
+    const savedY = state.monkey.y;
+    const savedAngle = state.monkey.angle;
+    const savedCamX = state.cameraX;
+
+    if (Math.abs(savedX - prevRenderX) < 120) {
+      state.monkey.x = prevRenderX + (savedX - prevRenderX) * alpha;
+      state.monkey.y = prevRenderY + (savedY - prevRenderY) * alpha;
+      state.monkey.angle = prevRenderAngle + (savedAngle - prevRenderAngle) * alpha;
+      state.cameraX = prevCameraX + (savedCamX - prevCameraX) * alpha;
+    }
+
     renderer.render(state);
+
+    state.monkey.x = savedX;
+    state.monkey.y = savedY;
+    state.monkey.angle = savedAngle;
+    state.cameraX = savedCamX;
+
     requestAnimationFrame(loop);
   }
 

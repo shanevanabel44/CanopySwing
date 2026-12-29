@@ -103,7 +103,7 @@ class JungleRenderer {
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.dpr = dpr;
@@ -388,17 +388,22 @@ class JungleRenderer {
 
   _drawAmbientMotes(ctx, W, biome, cameraX, time) {
     ctx.save();
-    for (const m of this.motes) {
+    const fireflyBase = `rgb(${biome.firefly[0]},${biome.firefly[1]},${biome.firefly[2]})`;
+    ctx.fillStyle = fireflyBase;
+    for (let i = 0; i < this.motes.length; i++) {
+      const m = this.motes[i];
       const sx = (((m.x - cameraX * 0.55) % (W + 120)) + (W + 120)) % (W + 120) - 60;
       const sy = m.y + Math.sin(time * 1.6 + m.phase) * 16;
       const pulse = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.1 + m.phase));
 
-      const grad = ctx.createRadialGradient(sx, sy, 0.5, sx, sy, m.r * 4.5);
-      grad.addColorStop(0, rgbStr(biome.firefly, 0.85 * pulse));
-      grad.addColorStop(1, rgbStr(biome.firefly, 0));
-      ctx.fillStyle = grad;
+      ctx.globalAlpha = 0.22 * pulse;
       ctx.beginPath();
-      ctx.arc(sx, sy, m.r * 4.5, 0, Math.PI * 2);
+      ctx.arc(sx, sy, m.r * 3.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 0.85 * pulse;
+      ctx.beginPath();
+      ctx.arc(sx, sy, m.r * 1.15, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -527,16 +532,15 @@ class JungleRenderer {
   _drawBarkColumn(ctx, x, y, w, h, isTop, seed) {
     if (h <= 0) return;
 
-    // Cylindrical shaded bark gradient
-    const grad = ctx.createLinearGradient(x, 0, x + w, 0);
-    grad.addColorStop(0, "#3b2313");
-    grad.addColorStop(0.24, "#663f24");
-    grad.addColorStop(0.55, "#7b4d2d");
-    grad.addColorStop(0.84, "#54321b");
-    grad.addColorStop(1, "#331d0f");
-
-    ctx.fillStyle = grad;
+    // Fast cylindrical shaded bark strips (zero per-frame gradient allocations!)
+    ctx.fillStyle = "#5a361e";
     ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#3b2313";
+    ctx.fillRect(x, y, w * 0.16, h);
+    ctx.fillStyle = "#7b4d2d";
+    ctx.fillRect(x + w * 0.24, y, w * 0.36, h);
+    ctx.fillStyle = "#331d0f";
+    ctx.fillRect(x + w * 0.84, y, w * 0.16, h);
 
     // Subtle organic bark ridges
     ctx.save();
@@ -584,12 +588,9 @@ class JungleRenderer {
   _drawBlossom(ctx, x, y, glowing) {
     ctx.save();
     if (glowing) {
-      const g = ctx.createRadialGradient(x, y, 1, x, y, 16);
-      g.addColorStop(0, "rgba(116, 255, 224, 0.7)");
-      g.addColorStop(1, "rgba(116, 255, 224, 0)");
-      ctx.fillStyle = g;
+      ctx.fillStyle = "rgba(116, 255, 224, 0.24)";
       ctx.beginPath();
-      ctx.arc(x, y, 16, 0, Math.PI * 2);
+      ctx.arc(x, y, 14, 0, Math.PI * 2);
       ctx.fill();
     }
     const petalColor = glowing ? "#76ffde" : "#ff7e8a";
@@ -616,13 +617,14 @@ class JungleRenderer {
     ctx.translate(x, y);
     ctx.rotate(Math.sin(time * 2.5 + b.phase) * 0.16);
 
-    // Warm golden aura
-    const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, 26);
-    glow.addColorStop(0, "rgba(255, 230, 100, 0.55)");
-    glow.addColorStop(1, "rgba(255, 210, 60, 0)");
-    ctx.fillStyle = glow;
+    // Warm golden aura (fast concentric circles)
+    ctx.fillStyle = "rgba(255, 224, 88, 0.18)";
     ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.arc(0, 0, 23, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 236, 120, 0.26)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
     ctx.fill();
 
     // Banana crescent
@@ -992,13 +994,10 @@ class JungleRenderer {
     const squash = frog.kind === "hopper" ? 1 + Math.sin(time * 8 + frog.phase) * 0.08 : 1;
     ctx.scale(1 / squash, squash);
 
-    // Menacing dark toxic aura
-    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
-    aura.addColorStop(0, frog.charging > 0.3 ? "rgba(218, 70, 255, 0.55)" : "rgba(180, 30, 95, 0.32)");
-    aura.addColorStop(1, "rgba(180, 30, 95, 0)");
-    ctx.fillStyle = aura;
+    // Menacing dark toxic aura (fast concentric halo)
+    ctx.fillStyle = frog.charging > 0.3 ? "rgba(218, 70, 255, 0.24)" : "rgba(180, 30, 95, 0.16)";
     ctx.beginPath();
-    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.arc(0, 0, 26, 0, Math.PI * 2);
     ctx.fill();
 
     // Back frog haunches / webbed legs (facing left toward the monkey!)
@@ -1022,10 +1021,7 @@ class JungleRenderer {
     ctx.fill();
 
     // Main plump toxic crimson-purple body
-    const bodyGrad = ctx.createRadialGradient(-4, -5, 2, 0, 0, 20);
-    bodyGrad.addColorStop(0, frog.kind === "spitter" ? "#b832e6" : "#e32b59");
-    bodyGrad.addColorStop(1, frog.kind === "spitter" ? "#56117a" : "#780e34");
-    ctx.fillStyle = bodyGrad;
+    ctx.fillStyle = frog.kind === "spitter" ? "#9824c7" : "#c9204d";
     ctx.strokeStyle = "#2b0618";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -1111,13 +1107,9 @@ class JungleRenderer {
     ctx.translate(orb.x, orb.y);
     const pulse = 1 + Math.sin(time * 18) * 0.14;
 
-    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 17 * pulse);
-    glow.addColorStop(0, "rgba(182, 255, 74, 0.95)");
-    glow.addColorStop(0.5, "rgba(180, 48, 255, 0.7)");
-    glow.addColorStop(1, "rgba(140, 20, 210, 0)");
-    ctx.fillStyle = glow;
+    ctx.fillStyle = "rgba(180, 48, 255, 0.28)";
     ctx.beginPath();
-    ctx.arc(0, 0, 17 * pulse, 0, Math.PI * 2);
+    ctx.arc(0, 0, 15 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = "#c8ff59";
