@@ -25,6 +25,7 @@
   const boostMeterWrap = document.getElementById("boost-meter-wrap");
   const boostBarFill = document.getElementById("boost-bar-fill");
   const flightBadge = document.getElementById("flight-badge");
+  const powerupHud = document.getElementById("powerup-hud");
   const controlPill = document.getElementById("control-pill");
   const controlStateText = document.getElementById("control-state-text");
   const biomeToast = document.getElementById("biome-toast");
@@ -166,9 +167,11 @@
     },
 
     previewAnchor: null,
+    autoAimTarget: null,
     trees: [],
     anchors: [],
     bananas: [],
+    totems: [],
     frogs: [],
     ragdolls: [],
     bullets: [],
@@ -177,7 +180,32 @@
     particles: [],
     popups: [],
 
+    powerups: {
+      fullAuto: 0,
+      autoAim: 0,
+      invincible: 0,
+      companion: 0,
+    },
+
+    companion: {
+      active: false,
+      x: 150,
+      y: 250,
+      angle: 0,
+      aimAngle: 0,
+      shootCooldown: 0,
+      muzzleFlash: 0,
+    },
+
+    totemBanner: {
+      timer: 0,
+      duration: 1.5,
+      title: "",
+      subtitle: "",
+    },
+
     nextTreeX: 560,
+    nextTotemTree: 65,
     lastGapY: 310,
   };
 
@@ -224,7 +252,7 @@
     if (shopCoinBalance) shopCoinBalance.textContent = String(coins);
 
     const shields = state.monkey.armorShields;
-    const maxShields = state.loadout.stats.maxShields;
+    const maxShields = Math.max(state.loadout.stats.maxShields, shields);
     if (maxShields > 0 && state.mode === "PLAYING") {
       armorHud.classList.remove("hidden");
       armorPipsEl.textContent = "🛡️".repeat(shields) + "▫️".repeat(Math.max(0, maxShields - shields));
@@ -324,6 +352,7 @@
     state.trees = [];
     state.anchors = [];
     state.bananas = [];
+    state.totems = [];
     state.frogs = [];
     state.ragdolls = [];
     state.bullets = [];
@@ -331,7 +360,20 @@
     state.speedRings = [];
     state.particles = [];
     state.popups = [];
+    state.autoAimTarget = null;
+    state.powerups = { fullAuto: 0, autoAim: 0, invincible: 0, companion: 0 };
+    state.companion = {
+      active: false,
+      x: 145,
+      y: 255,
+      angle: 0,
+      aimAngle: 0,
+      shootCooldown: 0,
+      muzzleFlash: 0,
+    };
+    state.totemBanner = { timer: 0, duration: 1.5, title: "", subtitle: "" };
     state.nextTreeX = 580;
+    state.nextTotemTree = 30 + Math.floor(Math.random() * 21); // Random every 30-50 trees!
     state.lastGapY = 305;
 
     // Seed initial canopy anchors so the player has great swing hooks right out of the gate
@@ -347,7 +389,8 @@
     frogCountHud.textContent = "0";
     bestScoreHud.textContent = String(bestScore);
     updateCoinAndArmorHud();
-    updateBoostHud();
+    updateBoostHud(true);
+    updatePowerupHud(true);
     updateFlightHud();
 
     startOverlay.classList.toggle("hidden", !keepReady);
@@ -397,6 +440,54 @@
       lastHudBoostReady = isReady;
       boostMeterWrap.classList.toggle("ready", isReady);
     }
+  }
+
+  let lastPowerupHudKey = "";
+
+  function updatePowerupHud(force = false) {
+    if (!powerupHud) return;
+    if (state.mode !== "PLAYING") {
+      if (lastPowerupHudKey !== "") {
+        lastPowerupHudKey = "";
+        powerupHud.innerHTML = "";
+        powerupHud.classList.add("hidden");
+      }
+      return;
+    }
+
+    const p = state.powerups;
+    const pills = [];
+    if (p.invincible > 0) {
+      const s = Math.ceil(p.invincible);
+      pills.push({ text: `⭐ INVINCIBLE ${s}s`, cls: s <= 3 ? "invincible warn" : "invincible" });
+    }
+    if (p.fullAuto > 0) {
+      const s = Math.ceil(p.fullAuto);
+      pills.push({ text: `⚡ FULL AUTO ${s}s`, cls: s <= 3 ? "warn" : "" });
+    }
+    if (p.autoAim > 0) {
+      const s = Math.ceil(p.autoAim);
+      pills.push({ text: `🎯 AUTO-AIM ${s}s`, cls: s <= 3 ? "warn" : "" });
+    }
+    if (p.companion > 0) {
+      const s = Math.ceil(p.companion);
+      pills.push({ text: `🐵 SIDEKICK ${s}s`, cls: s <= 3 ? "warn" : "" });
+    }
+
+    const key = pills.map((x) => `${x.text}:${x.cls}`).join("|");
+    if (!force && key === lastPowerupHudKey) return;
+    lastPowerupHudKey = key;
+
+    if (pills.length === 0) {
+      powerupHud.innerHTML = "";
+      powerupHud.classList.add("hidden");
+      return;
+    }
+
+    powerupHud.classList.remove("hidden");
+    powerupHud.innerHTML = pills
+      .map((item) => `<span class="powerup-pill ${item.cls}">${item.text}</span>`)
+      .join("");
   }
 
   function addBoostCharge(amount) {
@@ -458,6 +549,9 @@
     }
     if (state.speedRings.length > 12) {
       state.speedRings = state.speedRings.filter((r) => r.x > cullX);
+    }
+    if (state.totems.length > 6) {
+      state.totems = state.totems.filter((t) => t.x > cullX && !t.collected);
     }
   }
 
@@ -578,6 +672,19 @@
         phase: Math.random() * Math.PI * 2,
         triggered: false,
       });
+    }
+
+    // Spawn a Legendary Minecraft-style Golden Power-Up Totem every 30-50 trees at random!
+    if (state.treesSpawned === state.nextTotemTree) {
+      const totemY = Math.max(175, Math.min(GROUND_Y - 155, gapY));
+      state.totems.push({
+        id: nextId++,
+        x: corridorStart + (corridorEnd - corridorStart) * 0.52,
+        y: totemY,
+        phase: Math.random() * Math.PI * 2,
+        collected: false,
+      });
+      state.nextTotemTree += 30 + Math.floor(Math.random() * 21);
     }
 
     // Spawn a Golden Banana on ~60% of gates
@@ -752,8 +859,129 @@
     });
   }
 
+  function activateRandomTotemPowerup(x, y, forcedType = null) {
+    const types = ["fullAuto", "extraShield", "autoAim", "invincible", "companion"];
+    const pick = forcedType || types[Math.floor(Math.random() * types.length)];
+
+    let title = "";
+    let subtitle = "";
+
+    if (pick === "fullAuto") {
+      state.powerups.fullAuto = Math.max(state.powerups.fullAuto, 15);
+      title = "⚡ FULL AUTO TOTEM!";
+      subtitle = "Hold F or Click to rapid-fire ANY gun (15s)";
+    } else if (pick === "extraShield") {
+      state.monkey.armorShields = Math.min(Math.max(state.loadout.stats.maxShields, 1) + 2, state.monkey.armorShields + 1);
+      updateCoinAndArmorHud();
+      title = "🛡️ EXTRA SHIELD TOTEM!";
+      subtitle = "+1 Golden Shield Added";
+    } else if (pick === "autoAim") {
+      state.powerups.autoAim = Math.max(state.powerups.autoAim, 18);
+      title = "🎯 100% AUTO-AIM TOTEM!";
+      subtitle = "Pinpoint homing lock-on for 18s";
+    } else if (pick === "invincible") {
+      state.powerups.invincible = Math.max(state.powerups.invincible, 20);
+      title = "⭐ 20s INVINCIBILITY!";
+      subtitle = "Unstoppable — smash trees & frogs!";
+    } else {
+      state.powerups.companion = Math.max(state.powerups.companion, 22);
+      state.companion.active = true;
+      state.companion.x = state.monkey.x - 42;
+      state.companion.y = state.monkey.y - 36;
+      state.companion.shootCooldown = 0.2;
+      title = "🐵 COMPANION MONKEY!";
+      subtitle = "Winged sidekick fights enemies for 22s";
+    }
+
+    state.totemBanner = {
+      timer: 1.65,
+      duration: 1.65,
+      title,
+      subtitle,
+    };
+
+    audio.playTotemPickup();
+    updatePowerupHud(true);
+
+    // Enchanted emerald & gold Minecraft Totem particle explosion!
+    const colors = ["#ffe659", "#2ee87c", "#9effc7", "#ffb82e"];
+    for (let i = 0; i < 26; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 90 + Math.random() * 260;
+      state.particles.push({
+        kind: i % 2 === 0 ? "sparkle" : "leaf",
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        size: 3.5 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 12,
+        color: colors[i % colors.length],
+        life: 0.55 + Math.random() * 0.35,
+        maxLife: 0.9,
+      });
+    }
+    state.particles.push({
+      kind: "ring",
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      size: 24,
+      rot: 0,
+      vrot: 0,
+      color: "#6effa8",
+      life: 0.42,
+      maxLife: 0.42,
+    });
+    return pick;
+  }
+
+  function findAutoAimTarget(originX, originY, maxRange = 760) {
+    let best = null;
+    let bestDist = Infinity;
+
+    // Prioritize visible Evil Tree Frogs ahead (or slightly behind if very close)
+    for (const f of state.frogs) {
+      if (!f.alive) continue;
+      const dx = f.x - originX;
+      if (dx < -40 || dx > maxRange) continue;
+      const d = Math.hypot(dx, f.y - originY);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { kind: "frog", ref: f, x: f.x, y: f.y };
+      }
+    }
+    if (best) return best;
+
+    // Otherwise lock onto incoming Venom Orbs!
+    for (const orb of state.venomOrbs) {
+      const dx = orb.x - originX;
+      if (dx < -20 || dx > maxRange) continue;
+      const d = Math.hypot(dx, orb.y - originY);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { kind: "orb", ref: orb, x: orb.x, y: orb.y };
+      }
+    }
+    return best;
+  }
+
   function computeAimAngle(preferCursor) {
     const m = state.monkey;
+
+    // 100% Accuracy Totem Auto-Aim locks dead-on to the nearest enemy!
+    if (state.powerups.autoAim > 0) {
+      const target = findAutoAimTarget(m.x, m.y, 780);
+      state.autoAimTarget = target;
+      if (target) {
+        return Math.atan2(target.y - m.y, target.x - m.x);
+      }
+    } else {
+      state.autoAimTarget = null;
+    }
+
     let rawAngle = 0;
 
     if (preferCursor && state.aim.hasPointer) {
@@ -799,24 +1027,27 @@
     const m = state.monkey;
     const stats = state.loadout.stats;
     const gunStyle = state.loadout.gun.stats.style;
+    const hasAutoAim = state.powerups.autoAim > 0;
+    const hasFullAuto = state.powerups.fullAuto > 0;
     const aimAng = computeAimAngle(preferCursor);
     m.aimAngle = aimAng;
     m.gunRecoil = 1;
     m.muzzleFlash = 0.08;
-    state.shootCooldown = stats.fireCooldown;
+    state.shootCooldown = hasFullAuto ? stats.fireCooldown * 0.78 : stats.fireCooldown;
     state.shootHudFlash = 0.12;
     controlPill.classList.add("shooting");
 
     const bulletSpeed = stats.bulletSpeed + Math.max(0, m.vx - BASE_SPEED_START) * 0.45;
     const muzzleX = m.x + Math.cos(aimAng) * 26;
     const muzzleY = m.y + 2 + Math.sin(aimAng) * 26;
+    const lockTarget = hasAutoAim ? state.autoAimTarget : null;
 
     const pellets = stats.pellets || 1;
     for (let p = 0; p < pellets; p++) {
       let offset = 0;
       if (pellets > 1) {
         offset = ((p / (pellets - 1)) - 0.5) * 2 * stats.spread;
-      } else if (stats.spread > 0) {
+      } else if (stats.spread > 0 && !hasAutoAim) {
         offset = (Math.random() - 0.5) * stats.spread;
       }
       const ang = aimAng + offset;
@@ -825,11 +1056,14 @@
         y: muzzleY,
         vx: Math.cos(ang) * bulletSpeed,
         vy: Math.sin(ang) * bulletSpeed,
-        life: gunStyle === "railgun" ? 0.9 : 1.05,
+        speed: bulletSpeed,
+        life: gunStyle === "railgun" ? 0.9 : 1.1,
         style: gunStyle,
         pierce: stats.pierce,
         explosive: stats.explosive,
         knockback: stats.knockback,
+        homing: Boolean(hasAutoAim && lockTarget),
+        targetRef: lockTarget ? lockTarget.ref : null,
         hitIds: [],
       });
     }
@@ -1252,8 +1486,8 @@
   function triggerCrash(crashContext = "tree") {
     if (state.mode !== "PLAYING") return;
 
-    // Post-eject grace shield protects against immediate double-hits
-    if (state.monkey.invulnTimer > 0) return;
+    // 20-Second Totem Invincibility OR Post-eject grace shield blocks all damage!
+    if (state.powerups.invincible > 0 || state.monkey.invulnTimer > 0) return;
 
     // In Jetpack / GD-Ship Flight Mode, crashing ejects you safely back to Vine Swinging!
     if (state.flightMode) {
@@ -1526,22 +1760,76 @@
       return;
     }
 
-    // Cooldowns, invulnerability & gun animations
+    // Cooldowns, invulnerability, totem power-ups & gun animations
     if (state.shootCooldown > 0) state.shootCooldown = Math.max(0, state.shootCooldown - dt);
     if (m.gunRecoil > 0) m.gunRecoil = Math.max(0, m.gunRecoil - dt * 6.5);
     if (m.muzzleFlash > 0) m.muzzleFlash = Math.max(0, m.muzzleFlash - dt);
     if (m.invulnTimer > 0) m.invulnTimer = Math.max(0, m.invulnTimer - dt);
+    if (state.totemBanner.timer > 0) state.totemBanner.timer = Math.max(0, state.totemBanner.timer - dt);
     if (state.shootHudFlash > 0) {
       state.shootHudFlash = Math.max(0, state.shootHudFlash - dt);
       if (state.shootHudFlash === 0) controlPill.classList.remove("shooting");
+    }
+
+    // Tick active Totem Power-Up timers
+    if (state.powerups.fullAuto > 0) state.powerups.fullAuto = Math.max(0, state.powerups.fullAuto - dt);
+    if (state.powerups.autoAim > 0) state.powerups.autoAim = Math.max(0, state.powerups.autoAim - dt);
+    if (state.powerups.invincible > 0) state.powerups.invincible = Math.max(0, state.powerups.invincible - dt);
+    if (state.powerups.companion > 0) {
+      state.powerups.companion = Math.max(0, state.powerups.companion - dt);
+      if (state.powerups.companion <= 0) state.companion.active = false;
+    }
+
+    // Update Companion Sidekick Monkey (hovers smoothly & shoots enemies automatically!)
+    if (state.companion.active) {
+      const comp = state.companion;
+      const targetX = m.x - 42;
+      const targetY = Math.max(54, Math.min(GROUND_Y - 46, m.y - 44 + Math.sin(state.time * 5.2) * 14));
+      comp.x += (targetX - comp.x) * Math.min(1, dt * 10);
+      comp.y += (targetY - comp.y) * Math.min(1, dt * 9);
+      comp.angle = Math.max(-0.4, Math.min(0.4, (targetY - comp.y) * 0.012));
+      if (comp.muzzleFlash > 0) comp.muzzleFlash = Math.max(0, comp.muzzleFlash - dt);
+      if (comp.shootCooldown > 0) comp.shootCooldown = Math.max(0, comp.shootCooldown - dt);
+
+      const cTarget = findAutoAimTarget(comp.x, comp.y, 680);
+      if (cTarget) {
+        comp.aimAngle = Math.atan2(cTarget.y - comp.y, cTarget.x - comp.x);
+        if (comp.shootCooldown <= 0) {
+          comp.shootCooldown = 0.48;
+          comp.muzzleFlash = 0.07;
+          const bSpeed = 960;
+          state.bullets.push({
+            x: comp.x + Math.cos(comp.aimAngle) * 16,
+            y: comp.y + Math.sin(comp.aimAngle) * 16,
+            vx: Math.cos(comp.aimAngle) * bSpeed,
+            vy: Math.sin(comp.aimAngle) * bSpeed,
+            speed: bSpeed,
+            life: 1.0,
+            style: "companion",
+            pierce: false,
+            explosive: 0,
+            knockback: 1.25,
+            homing: true,
+            targetRef: cTarget.ref,
+            hitIds: [],
+          });
+          audio.playCompanionShoot();
+        }
+      } else {
+        comp.aimAngle += (0 - comp.aimAngle) * Math.min(1, dt * 8);
+      }
     }
 
     // Live gun aiming orientation
     const desiredAim = computeAimAngle(state.aim.hasPointer);
     m.aimAngle += (desiredAim - m.aimAngle) * Math.min(1, dt * 16);
 
-    // Full-auto firing ONLY when Twin Coconut SMG (autoFire: true) is equipped!
-    if (state.shootHeld && state.loadout.gun.stats.autoFire && state.shootCooldown <= 0) {
+    // Full-auto firing when Twin Coconut SMG OR Full-Auto Totem is active!
+    if (
+      state.shootHeld &&
+      (state.loadout.gun.stats.autoFire || state.powerups.fullAuto > 0) &&
+      state.shootCooldown <= 0
+    ) {
       fireGun(state.aim.hasPointer);
     }
 
@@ -1757,8 +2045,8 @@
     // Check Ground Collision
     if (m.y + MONKEY_RADIUS >= GROUND_Y) {
       m.y = GROUND_Y - MONKEY_RADIUS;
-      if (m.invulnTimer > 0) {
-        m.vy = -210;
+      if (state.powerups.invincible > 0 || m.invulnTimer > 0) {
+        m.vy = -220;
       } else {
         triggerCrash("ground");
         if (state.mode !== "PLAYING") return;
@@ -1816,6 +2104,15 @@
       }
     }
 
+    // Check Legendary Golden Totem Pickups!
+    for (const totem of state.totems) {
+      if (totem.collected) continue;
+      if (Math.hypot(m.x - totem.x, m.y - totem.y) < MONKEY_RADIUS + 26) {
+        totem.collected = true;
+        activateRandomTotemPowerup(totem.x, totem.y);
+      }
+    }
+
     // Update Evil Tree Frogs (movement, venom spitting, and monkey contact)
     for (const frog of state.frogs) {
       if (!frog.alive) continue;
@@ -1857,7 +2154,7 @@
       // Monkey vs Evil Tree Frog collision
       const dFrog = Math.hypot(m.x - frog.x, m.y - frog.y);
       if (dFrog < MONKEY_RADIUS + 16) {
-        if (isBoosting) {
+        if (isBoosting || state.powerups.invincible > 0) {
           blastFrog(frog, true, m.vx, m.vy);
         } else if (state.flightMode) {
           blastFrog(frog, true, m.vx, m.vy);
@@ -1869,10 +2166,22 @@
       }
     }
 
-    // Update Blaster Bullets
+    // Update Blaster Bullets (with 100% accuracy homing guidance during Auto-Aim / Companion!)
     for (let i = state.bullets.length - 1; i >= 0; i--) {
       const b = state.bullets[i];
       b.life -= dt;
+
+      if (b.homing && b.targetRef) {
+        const tgt = b.targetRef;
+        const stillValid = tgt.alive !== undefined ? tgt.alive : state.venomOrbs.includes(tgt);
+        if (stillValid) {
+          const ang = Math.atan2(tgt.y - b.y, tgt.x - b.x);
+          const spd = b.speed || Math.hypot(b.vx, b.vy);
+          b.vx = Math.cos(ang) * spd;
+          b.vy = Math.sin(ang) * spd;
+        }
+      }
+
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
@@ -1930,23 +2239,25 @@
         continue;
       }
 
-      // Stop bullet on solid tree trunks & caps (Dragon rockets explode on bark too!)
-      for (const tree of state.trees) {
-        const topH = tree.gapY - tree.gapH / 2;
-        const botY = tree.gapY + tree.gapH / 2;
-        if (
-          circleIntersectsRect(b.x, b.y, 4, tree.x, -80, tree.width, topH + 80) ||
-          circleIntersectsRect(b.x, b.y, 4, tree.x - 6, topH - 22, tree.width + 12, 23) ||
-          circleIntersectsRect(b.x, b.y, 4, tree.x, botY + 20, tree.width, GROUND_Y - (botY + 20)) ||
-          circleIntersectsRect(b.x, b.y, 4, tree.x - 7, botY - 1, tree.width + 14, 24)
-        ) {
-          if (b.explosive > 0) {
-            triggerDragonSplash(b.x, b.y, b.explosive, b.knockback || 1.8);
-          } else {
-            spawnLeafBurst(b.x, b.y, 4, false);
+      // Stop regular bullets on solid tree trunks & caps (homing 100% Auto-Aim bolts weave cleanly to target!)
+      if (!b.homing) {
+        for (const tree of state.trees) {
+          const topH = tree.gapY - tree.gapH / 2;
+          const botY = tree.gapY + tree.gapH / 2;
+          if (
+            circleIntersectsRect(b.x, b.y, 4, tree.x, -80, tree.width, topH + 80) ||
+            circleIntersectsRect(b.x, b.y, 4, tree.x - 6, topH - 22, tree.width + 12, 23) ||
+            circleIntersectsRect(b.x, b.y, 4, tree.x, botY + 20, tree.width, GROUND_Y - (botY + 20)) ||
+            circleIntersectsRect(b.x, b.y, 4, tree.x - 7, botY - 1, tree.width + 14, 24)
+          ) {
+            if (b.explosive > 0) {
+              triggerDragonSplash(b.x, b.y, b.explosive, b.knockback || 1.8);
+            } else {
+              spawnLeafBurst(b.x, b.y, 4, false);
+            }
+            bulletConsumed = true;
+            break;
           }
-          bulletConsumed = true;
-          break;
         }
       }
       if (bulletConsumed) {
@@ -1967,7 +2278,7 @@
       }
 
       if (Math.hypot(m.x - orb.x, m.y - orb.y) < MONKEY_RADIUS + 7) {
-        if (isBoosting) {
+        if (isBoosting || state.powerups.invincible > 0) {
           state.venomOrbs.splice(i, 1);
           spawnBoostBurst(orb.x, orb.y, 8);
         } else {
@@ -2487,8 +2798,9 @@
       }
     }
 
-    // Sync Boost DOM bar at most once per animation frame (never 120x/sec!)
+    // Sync Boost & Power-Up HUD bars at most once per animation frame (never 120x/sec!)
     updateBoostHud();
+    updatePowerupHud();
 
     // Smooth sub-frame interpolation so 60Hz/120Hz scrolling & swinging has zero micro-judder
     const alpha = state.mode === "PAUSED" ? 1 : accumulator / FIXED_DT;
