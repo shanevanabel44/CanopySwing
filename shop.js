@@ -121,17 +121,17 @@ const SHOP_CATALOG = {
       icon: "🔫",
       price: 0,
       desc: "Reliable jungle sidearm firing crisp golden plasma bolts.",
-      statsText: "1x Shot · Standard Power",
-      stats: { cooldown: 0.175, bulletSpeed: 880, pellets: 1, spread: 0, pierce: false, explosive: 0, knockback: 1.0, style: "bamboo" },
+      statsText: "Semi-Auto · Standard Power",
+      stats: { cooldown: 0.175, bulletSpeed: 880, pellets: 1, spread: 0, pierce: false, explosive: 0, knockback: 1.0, autoFire: false, style: "bamboo" },
     },
     {
       id: "smg",
       name: "Twin Coconut SMG",
       icon: "⚡",
       price: 70,
-      desc: "Dual-barrel brass rapid-fire smg that shreds incoming frogs.",
-      statsText: "1.8x Fire Rate · Fast Bolts",
-      stats: { cooldown: 0.095, bulletSpeed: 980, pellets: 1, spread: 0.04, pierce: false, explosive: 0, knockback: 1.15, style: "smg" },
+      desc: "Dual-barrel brass SMG—hold F or Click for full-auto spray!",
+      statsText: "Full-Auto (Hold F) · 1.8x Fire Rate",
+      stats: { cooldown: 0.095, bulletSpeed: 980, pellets: 1, spread: 0.04, pierce: false, explosive: 0, knockback: 1.15, autoFire: true, style: "smg" },
     },
     {
       id: "shotgun",
@@ -140,7 +140,7 @@ const SHOP_CATALOG = {
       price: 150,
       desc: "Wide-bore jungle blunderbuss firing a 3-bolt fan blast.",
       statsText: "3-Way Spread · 1.6x Ragdoll Launch",
-      stats: { cooldown: 0.25, bulletSpeed: 860, pellets: 3, spread: 0.17, pierce: false, explosive: 0, knockback: 1.65, style: "shotgun" },
+      stats: { cooldown: 0.25, bulletSpeed: 860, pellets: 3, spread: 0.17, pierce: false, explosive: 0, knockback: 1.65, autoFire: false, style: "shotgun" },
     },
     {
       id: "railgun",
@@ -149,7 +149,7 @@ const SHOP_CATALOG = {
       price: 240,
       desc: "Hyper-velocity cyan energy lance that pierces everything.",
       statsText: "Piercing Laser · +50% Velocity · 1.9x Force",
-      stats: { cooldown: 0.21, bulletSpeed: 1320, pellets: 1, spread: 0, pierce: true, explosive: 0, knockback: 1.9, style: "railgun" },
+      stats: { cooldown: 0.21, bulletSpeed: 1320, pellets: 1, spread: 0, pierce: true, explosive: 0, knockback: 1.9, autoFire: false, style: "railgun" },
     },
     {
       id: "dragon",
@@ -158,7 +158,7 @@ const SHOP_CATALOG = {
       price: 360,
       desc: "Fires explosive solar rockets with huge frog-launching splash.",
       statsText: "Explosive Splash Blast · 2.4x Ragdoll Power",
-      stats: { cooldown: 0.28, bulletSpeed: 820, pellets: 1, spread: 0, pierce: false, explosive: 105, knockback: 2.4, style: "dragon" },
+      stats: { cooldown: 0.28, bulletSpeed: 820, pellets: 1, spread: 0, pierce: false, explosive: 105, knockback: 2.4, autoFire: false, style: "dragon" },
     },
   ],
 
@@ -264,13 +264,19 @@ class CanopyShop {
     return this.data.coins;
   }
 
-  addCoins(amount) {
+  addCoins(amount, deferSave = false) {
     const gained = Math.max(0, Math.round(amount));
     if (gained <= 0) return 0;
     this.data.coins += gained;
-    this._save();
-    if (this.onChange) this.onChange();
+    if (!deferSave) {
+      this._save();
+      if (this.onChange) this.onChange();
+    }
     return gained;
+  }
+
+  flushSave() {
+    this._save();
   }
 
   getEquippedSkin() {

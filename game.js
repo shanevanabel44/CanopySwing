@@ -5,7 +5,9 @@
   const GROUND_Y = 588;
   const CEILING_Y = 28;
   const MONKEY_RADIUS = 16;
-  const FIXED_DT = 1 / 120;
+  const FIXED_DT = 1 / 60;
+  const MAX_PARTICLES = 90;
+  const MAX_RAGDOLLS = 4;
 
   const GRAVITY = 880;
   const BASE_SPEED_START = 172;
@@ -263,9 +265,10 @@
 
   function awardCoins(baseAmount, popupX, popupY, showCoinPopup = false) {
     const total = Math.max(1, Math.round(baseAmount * state.loadout.stats.coinMult));
-    shop.addCoins(total);
+    // Defer synchronous localStorage disk write until crash/pause/shop/pagehide!
+    shop.addCoins(total, true);
     state.coinsEarnedRun += total;
-    updateCoinAndArmorHud();
+    coinCountHud.textContent = String(shop.getCoins());
     if (showCoinPopup) {
       addPopup(popupX, popupY, `+${total} 🪙`, "#ffe066", 18);
     }
@@ -498,10 +501,6 @@
   function addScore(delta, popupX, popupY, popupText, popupColor = "#ffffff") {
     state.score += delta;
     scoreDisplay.textContent = String(state.score);
-    scoreDisplay.classList.remove("pop");
-    void scoreDisplay.offsetWidth;
-    scoreDisplay.classList.add("pop");
-    setTimeout(() => scoreDisplay.classList.remove("pop"), 140);
 
     if (popupText) {
       addPopup(popupX, popupY, popupText, popupColor, 22);
@@ -676,10 +675,11 @@
 
     // Spawn a Legendary Minecraft-style Golden Power-Up Totem every 30-50 trees at random!
     if (state.treesSpawned === state.nextTotemTree) {
+      const isRingTree = state.treesSpawned === 7 || (state.treesSpawned > 7 && (state.treesSpawned - 7) % 10 === 0);
       const totemY = Math.max(175, Math.min(GROUND_Y - 155, gapY));
       state.totems.push({
         id: nextId++,
-        x: corridorStart + (corridorEnd - corridorStart) * 0.52,
+        x: corridorStart + (corridorEnd - corridorStart) * (isRingTree ? 0.76 : 0.52),
         y: totemY,
         phase: Math.random() * Math.PI * 2,
         collected: false,
@@ -1201,15 +1201,20 @@
       nodes,
       nodeList: Object.values(nodes),
       constraints,
-      life: 3.6,
+      life: 3.2,
       bounceCooldown: 0,
     });
+    if (state.ragdolls.length > MAX_RAGDOLLS) {
+      state.ragdolls.shift();
+    }
   }
 
   function updateRagdolls(dt) {
+    if (state.ragdolls.length === 0) return;
     const ragGravity = 980;
-    const drag = 0.996;
+    const drag = 0.992;
     const cullX = state.cameraX - 420;
+    const dt2 = ragGravity * dt * dt;
 
     for (let i = state.ragdolls.length - 1; i >= 0; i--) {
       const rag = state.ragdolls[i];
@@ -1221,23 +1226,29 @@
         continue;
       }
 
+      const nodes = rag.nodeList;
       // 1. Verlet integration
-      for (const n of rag.nodeList) {
+      for (let k = 0; k < nodes.length; k++) {
+        const n = nodes[k];
         const vx = (n.x - n.oldX) * drag;
         const vy = (n.y - n.oldY) * drag;
         n.oldX = n.x;
         n.oldY = n.y;
         n.x += vx;
-        n.y += vy + ragGravity * dt * dt;
+        n.y += vy + dt2;
       }
 
-      // 2. Relax articulated limb constraints & collide with ground + trees
-      for (let iter = 0; iter < 4; iter++) {
-        for (const [a, b, restLen, stiffness] of rag.constraints) {
+      // 2. Relax articulated limb constraints (2 fast iterations)
+      const cons = rag.constraints;
+      for (let iter = 0; iter < 2; iter++) {
+        for (let c = 0; c < cons.length; c++) {
+          const con = cons[c];
+          const a = con[0];
+          const b = con[1];
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const dist = Math.hypot(dx, dy) || 0.001;
-          const diff = ((dist - restLen) / dist) * 0.5 * stiffness;
+          const diff = ((dist - con[2]) / dist) * 0.5 * con[3];
           const ox = dx * diff;
           const oy = dy * diff;
           a.x += ox;
@@ -1245,55 +1256,61 @@
           b.x -= ox;
           b.y -= oy;
         }
+      }
 
-        // Collide every node against jungle floor & nearby tree trunks!
-        for (const n of rag.nodeList) {
-          // Ground bounce + friction
-          if (n.y > GROUND_Y - 5) {
-            const vy = n.y - n.oldY;
-            const vx = n.x - n.oldX;
-            n.y = GROUND_Y - 5;
-            if (vy > 0) {
-              n.oldY = n.y + vy * 0.52;
-              n.oldX = n.x - vx * 0.82;
-              if (vy > 2.2 && rag.bounceCooldown <= 0) {
-                rag.bounceCooldown = 0.14;
-                audio.playRagdollBounce(Math.min(1, vy / 6));
-                spawnLeafBurst(n.x, GROUND_Y - 6, 3, false);
-              }
+      // 3. Collide nodes once per step against ground & only immediately adjacent tree!
+      const torsoX = rag.nodes.torso.x;
+      let nearTree = null;
+      for (let ti = 0; ti < state.trees.length; ti++) {
+        const tr = state.trees[ti];
+        if (torsoX >= tr.x - 45 && torsoX <= tr.x + tr.width + 45) {
+          nearTree = tr;
+          break;
+        }
+      }
+
+      for (let k = 0; k < nodes.length; k++) {
+        const n = nodes[k];
+        if (n.y > GROUND_Y - 5) {
+          const vy = n.y - n.oldY;
+          const vx = n.x - n.oldX;
+          n.y = GROUND_Y - 5;
+          if (vy > 0) {
+            n.oldY = n.y + vy * 0.52;
+            n.oldX = n.x - vx * 0.82;
+            if (vy > 3.5 && rag.bounceCooldown <= 0) {
+              rag.bounceCooldown = 0.18;
+              audio.playRagdollBounce(Math.min(1, vy / 8));
             }
           }
+        }
 
-          // Tree trunk collisions (hilarious bark ricochets!)
-          for (const tree of state.trees) {
-            if (n.x < tree.x - 6 || n.x > tree.x + tree.width + 6) continue;
-            const topH = tree.gapY - tree.gapH / 2;
-            const botY = tree.gapY + tree.gapH / 2;
-            const inTop = n.y < topH;
-            const inBot = n.y > botY;
-            if (!inTop && !inBot) continue;
-
+        if (nearTree && n.x >= nearTree.x - 6 && n.x <= nearTree.x + nearTree.width + 6) {
+          const topH = nearTree.gapY - nearTree.gapH / 2;
+          const botY = nearTree.gapY + nearTree.gapH / 2;
+          const inTop = n.y < topH;
+          const inBot = n.y > botY;
+          if (inTop || inBot) {
             const vx = n.x - n.oldX;
             const vy = n.y - n.oldY;
-            const distLeft = Math.abs(n.x - tree.x);
-            const distRight = Math.abs(n.x - (tree.x + tree.width));
+            const distLeft = Math.abs(n.x - nearTree.x);
+            const distRight = Math.abs(n.x - (nearTree.x + nearTree.width));
             const distCap = inTop ? Math.abs(n.y - topH) : Math.abs(n.y - botY);
 
             if (distCap < distLeft && distCap < distRight) {
               n.y = inTop ? topH + 2 : botY - 2;
               n.oldY = n.y + vy * 0.58;
             } else if (distLeft <= distRight) {
-              n.x = tree.x - 2;
+              n.x = nearTree.x - 2;
               n.oldX = n.x + vx * 0.58;
             } else {
-              n.x = tree.x + tree.width + 2;
+              n.x = nearTree.x + nearTree.width + 2;
               n.oldX = n.x + vx * 0.58;
             }
 
-            if (Math.hypot(vx, vy) > 2.0 && rag.bounceCooldown <= 0) {
-              rag.bounceCooldown = 0.16;
+            if (Math.hypot(vx, vy) > 3.2 && rag.bounceCooldown <= 0) {
+              rag.bounceCooldown = 0.2;
               audio.playRagdollBounce(0.6);
-              spawnLeafBurst(n.x, n.y, 4, false);
             }
           }
         }
@@ -1550,6 +1567,7 @@
     boostMeterWrap.classList.add("hidden");
     btnPause.classList.add("hidden");
 
+    shop.flushSave();
     if (state.score > bestScore) {
       bestScore = state.score;
       state.isNewBest = true;
@@ -1636,10 +1654,6 @@
   function showBiomeToast(name) {
     biomeToast.textContent = name;
     biomeToast.classList.remove("hidden");
-    // Restart animation cleanly
-    biomeToast.style.animation = "none";
-    void biomeToast.offsetWidth;
-    biomeToast.style.animation = "";
     clearTimeout(showBiomeToast._timer);
     showBiomeToast._timer = setTimeout(() => {
       biomeToast.classList.add("hidden");
@@ -1682,6 +1696,7 @@
         for (const b of state.bananas) b.x += shift;
         for (const f of state.frogs) f.x += shift;
         for (const r of state.speedRings) r.x += shift;
+        for (const tot of state.totems) tot.x += shift;
         state.nextTreeX += shift;
       }
       const lastAnchor = state.anchors[state.anchors.length - 1];
@@ -2306,6 +2321,9 @@
   }
 
   function updateParticlesAndPopups(dt) {
+    if (state.particles.length > MAX_PARTICLES) {
+      state.particles.splice(0, state.particles.length - MAX_PARTICLES);
+    }
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.life -= dt;
@@ -2390,6 +2408,7 @@
   // --- In-Game Store Modal Controller ---
   function openShop() {
     if (state.shopOpen) return;
+    shop.flushSave();
     state.shopOpen = true;
     state.modeBeforeShop = state.mode;
     if (state.mode === "PLAYING") {
@@ -2658,11 +2677,16 @@
   });
 
   window.addEventListener("blur", () => {
+    shop.flushSave();
     canvasSwingPointerId = null;
     canvasShootPointerId = null;
     state.shootHeld = false;
     state.boostHeld = false;
     if (state.inputHeld) handleHoldEnd();
+  });
+
+  window.addEventListener("pagehide", () => {
+    shop.flushSave();
   });
 
   // Dedicated Mobile Multi-Touch Pad Listeners

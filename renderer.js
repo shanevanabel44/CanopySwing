@@ -84,6 +84,10 @@ class JungleRenderer {
     this.viewWidth = 960;
     this.scale = 1;
     this.dpr = 1;
+    this._gradCacheKey = "";
+    this._skyGrad = null;
+    this._sunGrad = null;
+    this._mistGrad = null;
 
     // Deterministic ambient stars & drifting fireflies
     this.stars = Array.from({ length: 55 }, (_, i) => ({
@@ -185,6 +189,15 @@ class JungleRenderer {
       this._drawEvilFrog(ctx, frog, state.monkey, state.time);
     }
 
+    // Legendary Golden Power-Up Totems (drawn in front so they're always unmistakable!)
+    if (state.totems) {
+      for (const totem of state.totems) {
+        if (totem.collected) continue;
+        if (totem.x + 60 < state.cameraX || totem.x - 60 > state.cameraX + W) continue;
+        this._drawTotem(ctx, totem, state.time);
+      }
+    }
+
     // Articulated Ragdoll Frogs tumbling & bouncing!
     for (const rag of state.ragdolls) {
       this._drawFrogRagdoll(ctx, rag);
@@ -209,6 +222,16 @@ class JungleRenderer {
     // Active Vine & Trajectory Preview
     this._drawVineAndHint(ctx, state);
 
+    // Auto-Aim 100% Lock-On Laser Reticle
+    if (state.powerups && state.powerups.autoAim > 0 && state.autoAimTarget) {
+      this._drawAutoAimLock(ctx, state.monkey, state.autoAimTarget, state.time);
+    }
+
+    // Companion Sidekick Monkey (helps blast evil frogs!)
+    if (state.companion && state.companion.active) {
+      this._drawCompanionMonkey(ctx, state.companion, state.time);
+    }
+
     // Monkey Trail (speed/glide ribbons)
     this._drawMonkeyTrail(ctx, state.monkey, state.boost.active || state.boost.ringTimer > 0, state.flightMode);
 
@@ -222,6 +245,7 @@ class JungleRenderer {
       state.flightTransition,
       state.inputHeld,
       state.loadout,
+      state.powerups,
       state.time,
       state.mode
     );
@@ -240,6 +264,11 @@ class JungleRenderer {
     // Screen-space 2-Second Flight Transformation Cinematic Overlay!
     if (state.flightTransition && state.flightTransition.active) {
       this._drawFlightTransition(ctx, W, H, state);
+    }
+
+    // Screen-space Minecraft-style Totem Pop-Up Fanfare!
+    if (state.totemBanner && state.totemBanner.timer > 0) {
+      this._drawTotemPopAnimation(ctx, W, H, state.totemBanner, state.time);
     }
 
     // Screen-space Speed Boost wind lines & edge glow
@@ -261,12 +290,34 @@ class JungleRenderer {
     ctx.restore();
   }
 
+  _ensureBiomeGradients(ctx, W, biome) {
+    const key = `${Math.round(W)}:${biome.skyTop.join(",")}:${biome.skyMid.join(",")}:${biome.skyBot.join(",")}`;
+    if (key === this._gradCacheKey && this._skyGrad) return;
+    this._gradCacheKey = key;
+
+    const sky = ctx.createLinearGradient(0, 0, 0, this.groundY);
+    sky.addColorStop(0, rgbStr(biome.skyTop));
+    sky.addColorStop(0.55, rgbStr(biome.skyMid));
+    sky.addColorStop(1, rgbStr(biome.skyBot));
+    this._skyGrad = sky;
+
+    const sunX = W * 0.74;
+    const sunY = 124;
+    const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 185);
+    glow.addColorStop(0, rgbStr(biome.sunColor, 0.92));
+    glow.addColorStop(0.28, rgbStr(biome.sunColor, 0.35));
+    glow.addColorStop(1, rgbStr(biome.sunColor, 0));
+    this._sunGrad = glow;
+
+    const mist = ctx.createLinearGradient(0, this.groundY - 220, 0, this.groundY);
+    mist.addColorStop(0, rgbStr(biome.mist, 0));
+    mist.addColorStop(1, rgbStr(biome.mist, 0.2));
+    this._mistGrad = mist;
+  }
+
   _drawSkyAndSun(ctx, W, H, biome, time) {
-    const grad = ctx.createLinearGradient(0, 0, 0, this.groundY);
-    grad.addColorStop(0, rgbStr(biome.skyTop));
-    grad.addColorStop(0.55, rgbStr(biome.skyMid));
-    grad.addColorStop(1, rgbStr(biome.skyBot));
-    ctx.fillStyle = grad;
+    this._ensureBiomeGradients(ctx, W, biome);
+    ctx.fillStyle = this._skyGrad;
     ctx.fillRect(0, 0, W, H);
 
     // Stars at dusk / night
@@ -283,11 +334,7 @@ class JungleRenderer {
     // Glowing Sun / Moon orb
     const sunX = W * 0.74;
     const sunY = 124;
-    const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 185);
-    glow.addColorStop(0, rgbStr(biome.sunColor, 0.92));
-    glow.addColorStop(0.28, rgbStr(biome.sunColor, 0.35));
-    glow.addColorStop(1, rgbStr(biome.sunColor, 0));
-    ctx.fillStyle = glow;
+    ctx.fillStyle = this._sunGrad;
     ctx.beginPath();
     ctx.arc(sunX, sunY, 185, 0, Math.PI * 2);
     ctx.fill();
@@ -329,11 +376,8 @@ class JungleRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Soft mist band
-    const mistGrad = ctx.createLinearGradient(0, this.groundY - 220, 0, this.groundY);
-    mistGrad.addColorStop(0, rgbStr(biome.mist, 0));
-    mistGrad.addColorStop(1, rgbStr(biome.mist, 0.2));
-    ctx.fillStyle = mistGrad;
+    // Soft mist band (cached gradient!)
+    ctx.fillStyle = this._mistGrad;
     ctx.fillRect(0, this.groundY - 220, W, 220);
 
     // 2. Midground giant rainforest tree silhouettes
@@ -808,14 +852,14 @@ class JungleRenderer {
     ctx.translate(ring.x, ring.y);
     ctx.globalAlpha = alpha;
 
-    // Outer luminous cyan/gold aura
-    const glow = ctx.createRadialGradient(0, 0, 12, 0, 0, ring.radius * 1.45);
-    glow.addColorStop(0, "rgba(110, 250, 255, 0.28)");
-    glow.addColorStop(0.6, "rgba(255, 214, 72, 0.2)");
-    glow.addColorStop(1, "rgba(110, 250, 255, 0)");
-    ctx.fillStyle = glow;
+    // Outer luminous cyan/gold aura (fast concentric circles, zero gradient allocations)
+    ctx.fillStyle = "rgba(110, 250, 255, 0.14)";
     ctx.beginPath();
-    ctx.arc(0, 0, ring.radius * 1.45, 0, Math.PI * 2);
+    ctx.arc(0, 0, ring.radius * 1.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 214, 72, 0.14)";
+    ctx.beginPath();
+    ctx.arc(0, 0, ring.radius * 0.95, 0, Math.PI * 2);
     ctx.fill();
 
     // Perspective vertical ellipse Flight Portal ring (GD Ship / Jetpack portal!)
@@ -848,6 +892,260 @@ class JungleRenderer {
     ctx.lineTo(-4, bob + 8);
     ctx.closePath();
     ctx.fill();
+
+    ctx.restore();
+  }
+
+  _drawTotemGlyph(ctx, scale = 1) {
+    ctx.save();
+    ctx.scale(scale, scale);
+
+    // Outstretched golden Totem wings/arms (classic Minecraft Totem of Undying silhouette!)
+    ctx.fillStyle = "#e8a81c";
+    ctx.strokeStyle = "#6e4204";
+    ctx.lineWidth = 2;
+    ctx.fillRect(-19, -5, 38, 9);
+    ctx.strokeRect(-19, -5, 38, 9);
+
+    // Bright gold wing tip highlights
+    ctx.fillStyle = "#fff199";
+    ctx.fillRect(-17, -3, 6, 4);
+    ctx.fillRect(11, -3, 6, 4);
+
+    // Tapered golden torso + lower pedestal
+    ctx.fillStyle = "#f2bc2e";
+    ctx.fillRect(-9, -6, 18, 17);
+    ctx.strokeRect(-9, -6, 18, 17);
+
+    ctx.fillStyle = "#d99616";
+    ctx.fillRect(-6, 11, 12, 8);
+    ctx.strokeRect(-6, 11, 12, 8);
+
+    // Chest emerald inlay pixel
+    ctx.fillStyle = "#2ee87c";
+    ctx.fillRect(-3, 2, 6, 5);
+    ctx.fillStyle = "#b8ffd4";
+    ctx.fillRect(-2, 3, 2, 2);
+
+    // Sculpted golden head block
+    ctx.fillStyle = "#ffd647";
+    ctx.fillRect(-10, -20, 20, 15);
+    ctx.strokeRect(-10, -20, 20, 15);
+
+    // Top brow / highlight bevel
+    ctx.fillStyle = "#fff5b8";
+    ctx.fillRect(-8, -18, 16, 3);
+
+    // Iconic glowing Emerald-Green pixel eyes!
+    ctx.fillStyle = "#18c964";
+    ctx.fillRect(-7, -13, 5, 4);
+    ctx.fillRect(2, -13, 5, 4);
+    ctx.fillStyle = "#9effc7";
+    ctx.fillRect(-6, -12, 2, 2);
+    ctx.fillRect(3, -12, 2, 2);
+
+    // Sculpted nose bridge
+    ctx.fillStyle = "#c98510";
+    ctx.fillRect(-2, -11, 4, 5);
+
+    ctx.restore();
+  }
+
+  _drawTotem(ctx, totem, time) {
+    const bob = Math.sin(time * 3.8 + totem.phase) * 7;
+    const tilt = Math.sin(time * 2.4 + totem.phase) * 0.1;
+
+    ctx.save();
+    ctx.translate(totem.x, totem.y + bob);
+
+    // Radiant golden-emerald halo (fast concentric circles)
+    const pulse = 1 + Math.sin(time * 6 + totem.phase) * 0.08;
+    ctx.fillStyle = "rgba(255, 224, 92, 0.18)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 36 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(62, 245, 138, 0.2)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 24 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Orbiting enchanted emerald & gold pixel sparkles
+    for (let i = 0; i < 4; i++) {
+      const a = time * 2.6 + (i * Math.PI) / 2;
+      const sx = Math.cos(a) * 28;
+      const sy = Math.sin(a) * 24;
+      ctx.fillStyle = i % 2 === 0 ? "#6effa8" : "#fff08a";
+      ctx.fillRect(sx - 2.5, sy - 2.5, 5, 5);
+    }
+
+    ctx.rotate(tilt);
+    this._drawTotemGlyph(ctx, 1.05);
+    ctx.restore();
+  }
+
+  _drawTotemPopAnimation(ctx, W, H, banner, time) {
+    const progress = 1 - Math.max(0, banner.timer) / banner.duration; // 0 -> 1
+    const popScale = progress < 0.18
+      ? lerp(0.3, 1.7, progress / 0.18)
+      : progress < 0.32
+      ? lerp(1.7, 1.35, (progress - 0.18) / 0.14)
+      : 1.35;
+    const alpha = progress > 0.78 ? Math.max(0, (1 - progress) / 0.22) : 1;
+    const spin = progress < 0.22 ? (1 - progress / 0.22) * -0.55 : Math.sin(time * 9) * 0.06;
+
+    const cx = W * 0.5;
+    const cy = H * 0.32;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Golden-emerald burst ring
+    ctx.strokeStyle = "rgba(110, 255, 168, 0.7)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 26, 26 + progress * 65, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Popped-up Minecraft-style Totem emblem!
+    ctx.save();
+    ctx.translate(cx, cy - 26);
+    ctx.rotate(spin);
+    this._drawTotemGlyph(ctx, popScale);
+    ctx.restore();
+
+    // Power-up name banner
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = '900 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = "rgba(8, 22, 14, 0.86)";
+    ctx.fillText(banner.title, cx + 2, cy + 28);
+    ctx.fillStyle = "#ffe666";
+    ctx.fillText(banner.title, cx, cy + 26);
+
+    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = "#baffcf";
+    ctx.fillText(banner.subtitle, cx, cy + 50);
+
+    ctx.restore();
+  }
+
+  _drawAutoAimLock(ctx, monkey, target, time) {
+    ctx.save();
+    // Dotted emerald targeting beam from monkey blaster to locked enemy
+    ctx.strokeStyle = "rgba(74, 255, 158, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 6]);
+    ctx.lineDashOffset = -time * 70;
+    ctx.beginPath();
+    ctx.moveTo(monkey.x + 14, monkey.y + 2);
+    ctx.lineTo(target.x, target.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Spinning emerald lock-on diamond reticle around the enemy!
+    ctx.translate(target.x, target.y);
+    ctx.rotate(time * 3.5);
+    ctx.strokeStyle = "#5cff9d";
+    ctx.lineWidth = 2.6;
+    const s = 22 + Math.sin(time * 12) * 2.5;
+    ctx.strokeRect(-s * 0.5, -s * 0.5, s, s);
+    ctx.restore();
+  }
+
+  _drawCompanionMonkey(ctx, comp, time) {
+    ctx.save();
+    ctx.translate(comp.x, comp.y);
+    ctx.rotate(comp.angle || 0);
+    ctx.scale(0.68, 0.68);
+
+    // Emerald totem aura
+    ctx.fillStyle = "rgba(74, 255, 158, 0.18)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fluttering wings
+    const flap = Math.sin(time * 20) * 0.35;
+    ctx.save();
+    ctx.translate(-5, -2);
+    ctx.rotate(-0.6 + flap);
+    ctx.fillStyle = "#b8ffd4";
+    ctx.strokeStyle = "#19944c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-22, -20, -24, 4);
+    ctx.quadraticCurveTo(-10, 6, 0, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Mini scarf
+    ctx.fillStyle = "#2ee87c";
+    ctx.beginPath();
+    ctx.moveTo(-6, -3);
+    ctx.lineTo(-24, -4 + Math.sin(time * 16) * 4);
+    ctx.lineTo(-21, 4 + Math.sin(time * 16) * 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Body + Belly
+    ctx.fillStyle = "#9c5c30";
+    ctx.strokeStyle = "#47250e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(-2, 5, 12, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f5d7aa";
+    ctx.beginPath();
+    ctx.ellipse(1, 6, 7, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head + Face
+    ctx.fillStyle = "#9c5c30";
+    ctx.beginPath();
+    ctx.arc(4, -9, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f5d7aa";
+    ctx.beginPath();
+    ctx.ellipse(8.5, -6.5, 7, 5.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bright eyes
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(7, -11, 3, 0, Math.PI * 2);
+    ctx.arc(12, -10.5, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#122419";
+    ctx.beginPath();
+    ctx.arc(7.8, -11, 1.5, 0, Math.PI * 2);
+    ctx.arc(12.7, -10.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mini Emerald Sidekick Blaster
+    ctx.save();
+    ctx.translate(6, 3);
+    ctx.rotate((comp.aimAngle || 0) - (comp.angle || 0));
+    ctx.fillStyle = "#1e7a46";
+    ctx.strokeStyle = "#0b301b";
+    ctx.lineWidth = 1.8;
+    this._roundRect(ctx, 2, -4.5, 18, 7, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#74ffad";
+    ctx.fillRect(6, -2.5, 9, 2.8);
+    if (comp.muzzleFlash > 0) {
+      ctx.fillStyle = "#b8ffd4";
+      ctx.beginPath();
+      ctx.arc(24, -1, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
 
     ctx.restore();
   }
@@ -1130,17 +1428,26 @@ class JungleRenderer {
     ctx.rotate(ang);
 
     const style = b.style || "bamboo";
-    if (style === "railgun") {
+    if (style === "companion" || b.homing) {
+      // Glowing emerald-gold sidekick / 100% auto-aim bolt!
+      ctx.strokeStyle = "#5cff9d";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-26, 0);
+      ctx.lineTo(8, 0);
+      ctx.stroke();
+      ctx.fillStyle = "#e8fff0";
+      ctx.beginPath();
+      ctx.ellipse(6, 0, 7, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === "railgun") {
       // Piercing hyper-velocity cyan-white laser lance!
-      const tailGrad = ctx.createLinearGradient(-56, 0, 14, 0);
-      tailGrad.addColorStop(0, "rgba(0, 229, 255, 0)");
-      tailGrad.addColorStop(0.5, "rgba(110, 248, 255, 0.92)");
-      tailGrad.addColorStop(1, "#ffffff");
-      ctx.strokeStyle = tailGrad;
+      ctx.strokeStyle = "rgba(110, 248, 255, 0.85)";
       ctx.lineWidth = 8.5;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-54, 0);
+      ctx.moveTo(-52, 0);
       ctx.lineTo(12, 0);
       ctx.stroke();
 
@@ -1152,13 +1459,9 @@ class JungleRenderer {
       ctx.stroke();
     } else if (style === "dragon") {
       // Roaring explosive Sunfire Dragon fireball rocket!
-      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 18);
-      glow.addColorStop(0, "rgba(255, 250, 180, 0.95)");
-      glow.addColorStop(0.45, "rgba(255, 115, 24, 0.78)");
-      glow.addColorStop(1, "rgba(255, 40, 0, 0)");
-      ctx.fillStyle = glow;
+      ctx.fillStyle = "rgba(255, 115, 24, 0.32)";
       ctx.beginPath();
-      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#ff4d1a";
@@ -1174,14 +1477,11 @@ class JungleRenderer {
       ctx.fill();
     } else if (style === "shotgun") {
       // Chunky bright emerald-gold shotgun pellet
-      const tailGrad = ctx.createLinearGradient(-20, 0, 8, 0);
-      tailGrad.addColorStop(0, "rgba(255, 110, 25, 0)");
-      tailGrad.addColorStop(1, "#ffe675");
-      ctx.strokeStyle = tailGrad;
-      ctx.lineWidth = 6.2;
+      ctx.strokeStyle = "#ffae33";
+      ctx.lineWidth = 6;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-18, 0);
+      ctx.moveTo(-16, 0);
       ctx.lineTo(6, 0);
       ctx.stroke();
 
@@ -1191,15 +1491,11 @@ class JungleRenderer {
       ctx.fill();
     } else {
       // Standard / SMG glowing plasma dart
-      const tailGrad = ctx.createLinearGradient(-28, 0, 8, 0);
-      tailGrad.addColorStop(0, style === "smg" ? "rgba(255, 80, 30, 0)" : "rgba(255, 130, 30, 0)");
-      tailGrad.addColorStop(0.6, style === "smg" ? "rgba(255, 224, 90, 0.9)" : "rgba(255, 200, 60, 0.85)");
-      tailGrad.addColorStop(1, "#ffffff");
-      ctx.strokeStyle = tailGrad;
+      ctx.strokeStyle = style === "smg" ? "#ffbe3b" : "#ffa834";
       ctx.lineWidth = style === "smg" ? 4.4 : 5.5;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-26, 0);
+      ctx.moveTo(-24, 0);
       ctx.lineTo(6, 0);
       ctx.stroke();
 
@@ -1385,13 +1681,14 @@ class JungleRenderer {
     ctx.restore();
   }
 
-  _drawMonkey(ctx, m, vine, boost, isFlightMode, flightTransition, isThrusting, loadout, time, mode) {
+  _drawMonkey(ctx, m, vine, boost, isFlightMode, flightTransition, isThrusting, loadout, powerups, time, mode) {
     ctx.save();
     ctx.translate(m.x, m.y);
     ctx.rotate(m.angle);
 
-    // Blink briefly during post-eject / armor-break invulnerability
-    if (m.invulnTimer > 0 && Math.floor(time * 22) % 2 === 0) {
+    // Blink briefly during post-eject / armor-break invulnerability (not during Totem 20s invincibility)
+    const isTotemInvincible = powerups && powerups.invincible > 0;
+    if (!isTotemInvincible && m.invulnTimer > 0 && Math.floor(time * 22) % 2 === 0) {
       ctx.globalAlpha = 0.55;
     }
 
@@ -1418,6 +1715,26 @@ class JungleRenderer {
       ? Math.max(0, 1 - transitionProg / 0.65)
       : Math.min(1, Math.max(0, (transitionProg - 0.28) / 0.45));
 
+    // 20-Second Totem Invincibility Radiant Aura!
+    if (isTotemInvincible && !isDead) {
+      const warnBlink = powerups.invincible < 3.0 && Math.floor(time * 16) % 2 === 0;
+      ctx.save();
+      ctx.fillStyle = warnBlink ? "rgba(255, 130, 70, 0.22)" : "rgba(255, 224, 72, 0.24)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 38 + Math.sin(time * 12) * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = warnBlink ? "#ff884d" : "#6effa8";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -time * 65;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     const wingSpread = isDead
       ? 0.3
       : showJetpack
@@ -1433,14 +1750,11 @@ class JungleRenderer {
       ? Math.sin(time * (isThrusting ? 30 : 12)) * 0.05
       : Math.sin(time * (isBoosting ? 24 : isSwinging ? 14 : 9)) * (isSwinging ? 0.08 : 0.16);
 
-    // Optional Skin Energy Glow (Cyber, Golden, Shadow, Inferno)
+    // Optional Skin Energy Glow (fast flat alpha circle)
     if (pal.glow && !isDead) {
-      const sg = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
-      sg.addColorStop(0, pal.glow);
-      sg.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = sg;
+      ctx.fillStyle = pal.glow;
       ctx.beginPath();
-      ctx.arc(0, 0, 34, 0, Math.PI * 2);
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1465,12 +1779,8 @@ class JungleRenderer {
       ctx.save();
       ctx.scale(jetpackScale, jetpackScale);
 
-      // Protective Cyan-Gold Flight Shield Bubble (signals 1-hit safety!)
-      const shieldGrad = ctx.createRadialGradient(0, 0, 14, 0, 0, 34);
-      shieldGrad.addColorStop(0, "rgba(110, 248, 255, 0.04)");
-      shieldGrad.addColorStop(0.78, "rgba(110, 248, 255, 0.22)");
-      shieldGrad.addColorStop(1, "rgba(255, 224, 92, 0.55)");
-      ctx.fillStyle = shieldGrad;
+      // Protective Cyan-Gold Flight Shield Bubble (fast flat translucent halo)
+      ctx.fillStyle = "rgba(110, 248, 255, 0.16)";
       ctx.beginPath();
       ctx.arc(2, 0, 33, 0, Math.PI * 2);
       ctx.fill();
@@ -1542,13 +1852,9 @@ class JungleRenderer {
     // 0b. Supersonic Speed Boost Flame Aura & Nose Cone!
     if (isBoosting) {
       ctx.save();
-      const aura = ctx.createRadialGradient(-4, 0, 6, -6, 0, 42);
-      aura.addColorStop(0, "rgba(120, 252, 255, 0.68)");
-      aura.addColorStop(0.55, "rgba(255, 210, 64, 0.38)");
-      aura.addColorStop(1, "rgba(255, 140, 20, 0)");
-      ctx.fillStyle = aura;
+      ctx.fillStyle = "rgba(110, 248, 255, 0.24)";
       ctx.beginPath();
-      ctx.ellipse(-6, 0, 42, 26, 0, 0, Math.PI * 2);
+      ctx.ellipse(-6, 0, 38, 24, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.strokeStyle = "rgba(180, 255, 255, 0.85)";
@@ -2116,12 +2422,11 @@ class JungleRenderer {
     const gy = this.groundY;
     const gh = H - gy;
 
-    // Rich dark jungle soil
-    const soilGrad = ctx.createLinearGradient(0, gy, 0, H);
-    soilGrad.addColorStop(0, "#3a2415");
-    soilGrad.addColorStop(1, "#1e120a");
-    ctx.fillStyle = soilGrad;
+    // Rich dark jungle soil (fast layered bands, zero per-frame gradients!)
+    ctx.fillStyle = "#352012";
     ctx.fillRect(cameraX - 40, gy, W + 80, gh + 20);
+    ctx.fillStyle = "#21130a";
+    ctx.fillRect(cameraX - 40, gy + 24, W + 80, gh);
 
     // Lush mossy turf band
     ctx.fillStyle = "#2b7e40";

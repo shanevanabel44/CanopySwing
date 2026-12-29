@@ -193,6 +193,36 @@ body {
   to { transform: scale(1.05); }
 }
 
+.powerup-hud {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.powerup-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(16, 36, 22, 0.88);
+  border: 1.5px solid #ffd859;
+  color: #fff6b8;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+}
+
+.powerup-pill.invincible {
+  border-color: #74ff9e;
+  background: rgba(34, 52, 16, 0.92);
+  color: #d8ff9e;
+}
+
+.powerup-pill.warn {
+  border-color: #ff6e4a;
+  color: #ffc2a8;
+}
+
 /* Mobile Multi-Touch Controls */
 .mobile-controls {
   position: absolute;

@@ -550,6 +550,52 @@ class JungleAudio {
     osc.stop(now + 0.1);
   }
 
+  // Enchanted golden Totem activation fanfare (inspired by Totem of Undying!)
+  playTotemPickup() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Magical shimmering emerald-gold chord swell
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((f, i) => {
+      this._marimbaNote(ctx, f, now + i * 0.045, 0.16, 0.36);
+    });
+
+    // Warm golden bell harmonic
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(1046.5, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(1567.98, now + 0.42);
+    g.gain.setValueAtTime(0.001, now + 0.08);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now + 0.08);
+    osc.stop(now + 0.58);
+  }
+
+  // Cute high-pitched mini blaster pew for Companion Monkey
+  playCompanionShoot() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(1180, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.065);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.1, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
   // Shimmering speed ring trigger
   playSpeedRing() {
     const ctx = this.ensureContext();
