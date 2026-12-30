@@ -29,6 +29,8 @@
   const frogCountHud = document.getElementById("frog-count");
   const armorHud = document.getElementById("armor-hud");
   const armorPipsEl = document.getElementById("armor-pips");
+  const prestigeHud = document.getElementById("prestige-hud");
+  const prestigeHudText = document.getElementById("prestige-hud-text");
   const boostMeterWrap = document.getElementById("boost-meter-wrap");
   const boostBarFill = document.getElementById("boost-bar-fill");
   const flightBadge = document.getElementById("flight-badge");
@@ -42,7 +44,20 @@
   const tutorialHintText = document.getElementById("tutorial-hint-text");
   const startBiomeTag = document.getElementById("start-biome-tag");
   const startModeTag = document.getElementById("start-mode-tag");
+  const startPrestigeTag = document.getElementById("start-prestige-tag");
   const btnStartLabel = document.getElementById("btn-start-label");
+
+  // Prestige Modal DOM Elements
+  const prestigeOverlay = document.getElementById("prestige-overlay");
+  const btnPrestigeStart = document.getElementById("btn-prestige-start");
+  const btnPrestigeClose = document.getElementById("btn-prestige-close");
+  const prestigeLevelVal = document.getElementById("prestige-level-val");
+  const prestigeMultVal = document.getElementById("prestige-mult-val");
+  const prestigeNextVal = document.getElementById("prestige-next-val");
+  const prestigeReqStatus = document.getElementById("prestige-req-status");
+  const btnPrestigeAction = document.getElementById("btn-prestige-action");
+  const shopPrestigePill = document.getElementById("shop-prestige-pill");
+  const statPrestigeMultEl = document.getElementById("stat-prestige-mult");
 
   // Game Modes Modal DOM Elements
   const modesOverlay = document.getElementById("modes-overlay");
@@ -125,6 +140,8 @@
     gameMode: "classic", // classic | swing | jetpack | endless
     shopOpen: false,
     modesOpen: false,
+    prestigeOpen: false,
+    prestigeConfirm: false,
     modeBeforeShop: null,
     time: 0,
     score: 0,
@@ -434,16 +451,36 @@
   function updateCoinAndArmorHud() {
     const curr = shop.getCurrency();
     const xp = shop.getXP();
+    const prestige = shop.getPrestige();
+    const pMult = shop.getPrestigeMult();
     coinCountHud.textContent = String(curr);
     if (xpCountHud) xpCountHud.textContent = String(xp);
     if (shopCoinBalance) shopCoinBalance.textContent = String(curr);
     if (shopXpBalance) shopXpBalance.textContent = String(xp);
 
+    if (prestigeHud) {
+      prestigeHud.classList.toggle("hidden", prestige <= 0);
+      if (prestigeHudText && prestige > 0) {
+        prestigeHudText.textContent = `⭐ P${prestige} · ${pMult}x`;
+      }
+    }
+    if (startPrestigeTag) {
+      startPrestigeTag.classList.toggle("hidden", prestige <= 0);
+      if (prestige > 0) startPrestigeTag.textContent = `⭐ PRESTIGE ${prestige} · ${pMult}x GEAR`;
+    }
+    if (btnPrestigeStart) {
+      btnPrestigeStart.classList.toggle("ready-glow", shop.canPrestige().ok);
+    }
+
     const shields = state.monkey.armorShields;
     const maxShields = Math.max(state.loadout.stats.maxShields, shields);
     if (maxShields > 0 && state.mode === "PLAYING") {
       armorHud.classList.remove("hidden");
-      armorPipsEl.textContent = "🛡️".repeat(shields) + "▫️".repeat(Math.max(0, maxShields - shields));
+      if (maxShields > 4) {
+        armorPipsEl.textContent = `🛡️ ${shields}/${maxShields}`;
+      } else {
+        armorPipsEl.textContent = "🛡️".repeat(shields) + "▫️".repeat(Math.max(0, maxShields - shields));
+      }
     } else {
       armorHud.classList.add("hidden");
     }
@@ -2972,7 +3009,7 @@
 
   // --- Input Handling (Spacebar Hold/Release + Mouse/Touch Hold/Release) ---
   function handleHoldStart(fromCanvasOrKey = true) {
-    if (state.shopOpen || state.modesOpen) return;
+    if (state.shopOpen || state.modesOpen || state.prestigeOpen) return;
     audio.ensureContext();
     state.inputHeld = true;
     state.waitingForRelease = false;
@@ -3072,6 +3109,11 @@
     if (statSpeedEl) statSpeedEl.textContent = `${Math.round(st.speedMult * 100)}%`;
     if (statPowerEl) statPowerEl.textContent = `${st.knockback.toFixed(1)}x`;
     if (statShieldsEl) statShieldsEl.textContent = String(st.maxShields);
+    if (shopPrestigePill) {
+      const pMult = shop.getPrestigeMult();
+      shopPrestigePill.classList.toggle("hidden", pMult <= 1);
+      if (statPrestigeMultEl) statPrestigeMultEl.textContent = `${pMult}x`;
+    }
 
     shopTabBtns.forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tab === shop.activeTab);
@@ -3218,8 +3260,56 @@
     });
   });
 
+  function updatePrestigeModalUI() {
+    const p = shop.getPrestige();
+    const curMult = shop.getPrestigeMult();
+    const nextMult = curMult * 2;
+    const check = shop.canPrestige();
+
+    if (prestigeLevelVal) prestigeLevelVal.textContent = `⭐ ${p}`;
+    if (prestigeMultVal) prestigeMultVal.textContent = `${curMult}x`;
+    if (prestigeNextVal) prestigeNextVal.textContent = `${nextMult}x`;
+
+    if (prestigeReqStatus) {
+      if (check.ok) {
+        prestigeReqStatus.textContent = `✅ Ready to Prestige! All ${check.totalMaps} maps unlocked & ${check.xp.toLocaleString()} XP reached.`;
+      } else {
+        prestigeReqStatus.textContent = `🔒 Requires all ${check.totalMaps} maps (${check.unlockedCount}/${check.totalMaps}) & ${check.xpRequired.toLocaleString()} XP (${check.xp.toLocaleString()}/${check.xpRequired.toLocaleString()})`;
+      }
+    }
+
+    if (btnPrestigeAction) {
+      btnPrestigeAction.disabled = !check.ok;
+      btnPrestigeAction.classList.toggle("confirming", check.ok && state.prestigeConfirm);
+      if (!check.ok) {
+        btnPrestigeAction.textContent = `🔒 Unlock All 4 Maps & ${check.xpRequired.toLocaleString()} XP`;
+      } else if (state.prestigeConfirm) {
+        btnPrestigeAction.textContent = `⚠️ CLICK AGAIN TO RESET & GET ${nextMult}x BOOST!`;
+      } else {
+        btnPrestigeAction.textContent = `⭐ Prestige Now (${nextMult}x Equipment Boost)`;
+      }
+    }
+  }
+
+  function openPrestige() {
+    if (state.shopOpen) closeShop();
+    if (state.modesOpen) closeModes();
+    state.prestigeOpen = true;
+    state.prestigeConfirm = false;
+    updatePrestigeModalUI();
+    if (prestigeOverlay) prestigeOverlay.classList.remove("hidden");
+  }
+
+  function closePrestige() {
+    if (!state.prestigeOpen) return;
+    state.prestigeOpen = false;
+    state.prestigeConfirm = false;
+    if (prestigeOverlay) prestigeOverlay.classList.add("hidden");
+  }
+
   function openModes() {
     if (state.shopOpen) closeShop();
+    if (state.prestigeOpen) closePrestige();
     state.modesOpen = true;
     updateGameModeUI();
     if (modesOverlay) modesOverlay.classList.remove("hidden");
@@ -3234,8 +3324,48 @@
   function goHome() {
     closeShop();
     closeModes();
+    closePrestige();
     shop.flushSave();
     resetWorld(true);
+  }
+
+  if (btnPrestigeStart) btnPrestigeStart.addEventListener("click", (e) => { e.stopPropagation(); openPrestige(); });
+  if (btnPrestigeClose) btnPrestigeClose.addEventListener("click", (e) => { e.stopPropagation(); closePrestige(); });
+  if (prestigeOverlay) {
+    prestigeOverlay.addEventListener("click", (e) => {
+      if (e.target === prestigeOverlay) closePrestige();
+    });
+  }
+  if (btnPrestigeAction) {
+    btnPrestigeAction.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!shop.canPrestige().ok) {
+        audio.playBonk();
+        return;
+      }
+      if (!state.prestigeConfirm) {
+        state.prestigeConfirm = true;
+        updatePrestigeModalUI();
+        audio.playCoin();
+        return;
+      }
+      const res = shop.performPrestige();
+      if (res.ok) {
+        bestScore = 0;
+        saveBestScore(0);
+        state.gameMode = "classic";
+        closePrestige();
+        resetWorld(true);
+        audio.playTotemPickup();
+        showTutorialHint(
+          `prestige_${res.prestige}`,
+          "⭐",
+          `PRESTIGE ${res.prestige} ACHIEVED!`,
+          `Stats reset — ALL equipment boosts are now permanently ${res.mult}x stronger!`,
+          5.0
+        );
+      }
+    });
   }
 
   if (btnModesStart) btnModesStart.addEventListener("click", (e) => { e.stopPropagation(); openModes(); });
@@ -3265,11 +3395,11 @@
     });
   });
 
-  if (btnShopHud) btnShopHud.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); state.shopOpen ? closeShop() : openShop(); });
-  if (btnShopStart) btnShopStart.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("skins"); });
-  if (btnMapsStart) btnMapsStart.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("maps"); });
-  if (btnShopGameover) btnShopGameover.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("skins"); });
-  if (btnMapsGameover) btnMapsGameover.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("maps"); });
+  if (btnShopHud) btnShopHud.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); closePrestige(); state.shopOpen ? closeShop() : openShop(); });
+  if (btnShopStart) btnShopStart.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); closePrestige(); openShop("skins"); });
+  if (btnMapsStart) btnMapsStart.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); closePrestige(); openShop("maps"); });
+  if (btnShopGameover) btnShopGameover.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); closePrestige(); openShop("skins"); });
+  if (btnMapsGameover) btnMapsGameover.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); closePrestige(); openShop("maps"); });
   if (btnShopClose) btnShopClose.addEventListener("click", (e) => { e.stopPropagation(); closeShop(); });
   if (shopOverlay) {
     shopOverlay.addEventListener("click", (e) => {
@@ -3278,6 +3408,13 @@
   }
 
   window.addEventListener("keydown", (e) => {
+    if (state.prestigeOpen) {
+      if (e.code === "Escape") {
+        e.preventDefault();
+        closePrestige();
+      }
+      return;
+    }
     if (state.modesOpen) {
       if (e.code === "Escape") {
         e.preventDefault();

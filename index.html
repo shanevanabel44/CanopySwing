@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Canopy Swing — Flying Monkey</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23123d27'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='40'%3E%F0%9F%90%92%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
 </head>
 <body data-biome="jungle">
   <div id="game-shell">
@@ -36,6 +36,9 @@
         </div>
         <div id="armor-hud" class="stat-pill armor-pill hidden" title="Active Armor Shields">
           <span id="armor-pips"></span>
+        </div>
+        <div id="prestige-hud" class="stat-pill prestige-pill hidden" title="Prestige Equipment Multiplier">
+          <span id="prestige-hud-text">⭐ P1 · 2x</span>
         </div>
       </div>
 
@@ -147,6 +150,7 @@
         <div class="home-status-pills">
           <div id="start-biome-tag" class="badge-tag">🌴 EMERALD JUNGLE</div>
           <div id="start-mode-tag" class="badge-tag mode-tag">🎮 CLASSIC</div>
+          <div id="start-prestige-tag" class="badge-tag prestige-tag hidden">⭐ P1 · 2x GEAR</div>
         </div>
         <h1 class="game-title">Canopy <span>Swing</span></h1>
         <p id="start-subtitle" class="subtitle">Swing through treetops, blast enemies, collect totems &amp; conquer every biome!</p>
@@ -170,7 +174,7 @@
           <button id="btn-start" class="primary-btn home-play-btn">
             <span id="btn-start-label">🌴 Hold SPACE or Click to Play</span>
           </button>
-          <div class="home-nav-row">
+          <div class="home-nav-row home-nav-row-4">
             <button id="btn-maps-start" class="secondary-btn home-nav-btn map-open-btn">
               <span class="nav-btn-icon">🗺️</span>
               <span>Maps</span>
@@ -182,6 +186,10 @@
             <button id="btn-modes-start" class="secondary-btn home-nav-btn modes-open-btn">
               <span class="nav-btn-icon">🎮</span>
               <span>Modes</span>
+            </button>
+            <button id="btn-prestige-start" class="secondary-btn home-nav-btn prestige-open-btn">
+              <span class="nav-btn-icon">⭐</span>
+              <span>Prestige</span>
             </button>
           </div>
         </div>
@@ -238,6 +246,47 @@
             <span class="mode-opt-badge">SELECT</span>
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- Prestige Modal -->
+    <div id="prestige-overlay" class="overlay hidden">
+      <div class="card prestige-card">
+        <div class="shop-header">
+          <div>
+            <div class="badge-tag prestige-tag">⭐ PERMANENT POWER BOOST</div>
+            <h2 class="shop-title">Prestige Reset</h2>
+          </div>
+          <button id="btn-prestige-close" class="icon-btn" aria-label="Close Prestige">✕</button>
+        </div>
+
+        <div class="prestige-stats-grid">
+          <div class="prestige-stat-box">
+            <span class="prestige-stat-label">CURRENT PRESTIGE</span>
+            <strong id="prestige-level-val" class="prestige-stat-val">⭐ 0</strong>
+          </div>
+          <div class="prestige-stat-box">
+            <span class="prestige-stat-label">EQUIPMENT BOOST</span>
+            <strong id="prestige-mult-val" class="prestige-stat-val">1x</strong>
+          </div>
+          <div class="prestige-stat-box highlight">
+            <span class="prestige-stat-label">NEXT PRESTIGE</span>
+            <strong id="prestige-next-val" class="prestige-stat-val">2x</strong>
+          </div>
+        </div>
+
+        <div class="prestige-info-box">
+          <p><strong>What Prestige does:</strong></p>
+          <ul>
+            <li>Permanently multiplies <strong>ALL equipment boosts by 2x</strong> (Speed, Power, Fire Rate, Shields, XP &amp; Currency bonuses, Machete Reach, Boost)!</li>
+            <li>Resets your <strong>XP, Currency, Maps, Owned Gear &amp; Best Score</strong> back to a fresh start.</li>
+          </ul>
+          <div id="prestige-req-status" class="prestige-req-status"></div>
+        </div>
+
+        <button id="btn-prestige-action" class="primary-btn prestige-action-btn" disabled>
+          🔒 Unlock All 4 Maps &amp; 5,000 XP to Prestige
+        </button>
       </div>
     </div>
 
@@ -325,6 +374,7 @@
           <div class="loadout-stat"><span>💨 Speed</span><strong id="stat-speed">100%</strong></div>
           <div class="loadout-stat"><span>💥 Power</span><strong id="stat-power">1.0x</strong></div>
           <div class="loadout-stat"><span>🛡️ Shields</span><strong id="stat-shields">0</strong></div>
+          <div id="shop-prestige-pill" class="loadout-stat prestige-loadout-stat hidden"><span>⭐ Gear</span><strong id="stat-prestige-mult">2x</strong></div>
         </div>
 
         <div class="shop-tabs shop-tabs-4" role="tablist">
@@ -339,9 +389,9 @@
     </div>
   </div>
 
-  <script defer src="audio.js?v=16"></script>
-  <script defer src="shop.js?v=16"></script>
-  <script defer src="renderer.js?v=16"></script>
-  <script defer src="game.js?v=16"></script>
+  <script defer src="audio.js?v=17"></script>
+  <script defer src="shop.js?v=17"></script>
+  <script defer src="renderer.js?v=17"></script>
+  <script defer src="game.js?v=17"></script>
 </body>
 </html>

@@ -456,6 +456,7 @@ class CanopyShop {
     return {
       currency: 0,
       xp: 0,
+      prestige: 0,
       unlockedMaps: ["jungle"],
       equippedMap: "jungle",
       ownedSkins: ["scout"],
@@ -486,6 +487,7 @@ class CanopyShop {
       return {
         currency: Math.max(0, Math.floor(rawCurr)),
         xp: Number.isFinite(parsed.xp) && parsed.xp >= 0 ? Math.floor(parsed.xp) : 0,
+        prestige: Number.isFinite(parsed.prestige) && parsed.prestige >= 0 ? Math.floor(parsed.prestige) : 0,
         unlockedMaps,
         equippedMap,
         ownedSkins: Array.isArray(parsed.ownedSkins) ? parsed.ownedSkins : def.ownedSkins,
@@ -518,6 +520,30 @@ class CanopyShop {
 
   getXP() {
     return this.data.xp;
+  }
+
+  getPrestige() {
+    return this.data.prestige || 0;
+  }
+
+  getPrestigeMult() {
+    return Math.pow(2, this.getPrestige());
+  }
+
+  canPrestige() {
+    return this.canPlayEndless();
+  }
+
+  performPrestige() {
+    const check = this.canPrestige();
+    if (!check.ok) return { ok: false, check };
+    const nextPrestige = this.getPrestige() + 1;
+    const fresh = this._defaultData();
+    fresh.prestige = nextPrestige;
+    this.data = fresh;
+    this._save();
+    if (this.onChange) this.onChange();
+    return { ok: true, prestige: nextPrestige, mult: this.getPrestigeMult() };
   }
 
   addCurrency(amount, deferSave = false) {
@@ -627,25 +653,41 @@ class CanopyShop {
     const skin = this.getEquippedSkin().stats;
     const gun = this.getEquippedGun().stats;
     const armor = this.getEquippedArmor().stats;
+    const mult = this.getPrestigeMult(); // 1x at P0, 2x at P1, 4x at P2, 8x at P3...
+
+    const speedBonus = (skin.speedMult - 1.0) + (armor.speedBonus || 0);
+    const boostChargeBonus = (skin.boostChargeMult - 1.0) + (armor.boostChargeBonus || 0);
+    const boostDrainReduction = Math.max(0, 1.0 - skin.boostDrainMult);
+    const coinBonus = Math.max(0, skin.coinMult - 1.0);
+    const xpBonus = Math.max(0, (skin.xpMult || 1.0) - 1.0) + (armor.xpBonus || 0);
+    const swingBonus = Math.max(0, skin.swingStrength * armor.strengthMult - 1.0);
+    const slashBonus = Math.max(0, (skin.slashReach || 1.0) - 1.0) + (armor.slashBonus || 0);
+    const gunRateBonus = Math.max(0, 0.175 / gun.cooldown - 1.0);
+    const skinRateBonus = Math.max(0, skin.fireRateMult - 1.0);
+    const totalFireRate = 1.0 + (gunRateBonus + skinRateBonus) * mult;
+    const bulletSpeedBonus = Math.max(0, gun.bulletSpeed - 880);
+    const knockbackBonus = Math.max(0, gun.knockback * armor.strengthMult - 1.0);
 
     return {
-      speedMult: skin.speedMult + armor.speedBonus,
-      boostChargeMult: skin.boostChargeMult + (armor.boostChargeBonus || 0),
-      boostDrainMult: skin.boostDrainMult,
-      coinMult: skin.coinMult,
-      xpMult: (skin.xpMult || 1.0) + (armor.xpBonus || 0),
-      swingStrength: skin.swingStrength * armor.strengthMult,
-      slashReach: (skin.slashReach || 1.0) + (armor.slashBonus || 0),
-      fireCooldown: gun.cooldown / skin.fireRateMult,
-      bulletSpeed: gun.bulletSpeed,
+      prestige: this.getPrestige(),
+      prestigeMult: mult,
+      speedMult: Math.min(2.4, 1.0 + speedBonus * mult),
+      boostChargeMult: 1.0 + boostChargeBonus * mult,
+      boostDrainMult: Math.max(0.25, 1.0 - boostDrainReduction * mult),
+      coinMult: 1.0 + coinBonus * mult,
+      xpMult: 1.0 + xpBonus * mult,
+      swingStrength: Math.min(3.5, 1.0 + swingBonus * mult),
+      slashReach: Math.min(3.2, 1.0 + slashBonus * mult),
+      fireCooldown: Math.max(0.045, 0.175 / totalFireRate),
+      bulletSpeed: Math.min(2400, (gun.bulletSpeed < 880 ? gun.bulletSpeed : 880) + bulletSpeedBonus * mult),
       pellets: gun.pellets,
       spread: gun.spread,
       pierce: gun.pierce,
-      explosive: gun.explosive,
-      knockback: gun.knockback * armor.strengthMult,
-      maxShields: armor.maxShields,
+      explosive: gun.explosive > 0 ? Math.min(260, Math.round(gun.explosive * (1 + 0.5 * (mult - 1)))) : 0,
+      knockback: 1.0 + knockbackBonus * mult,
+      maxShields: armor.maxShields > 0 ? armor.maxShields * mult : 0,
       thorns: Boolean(armor.thorns),
-      invulnBonus: armor.invulnBonus,
+      invulnBonus: Math.min(1.2, (armor.invulnBonus || 0) * mult),
     };
   }
 
