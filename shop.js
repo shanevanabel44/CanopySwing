@@ -175,8 +175,8 @@ const SHOP_CATALOG = {
       icon: "🤖",
       price: 60,
       desc: "Neon-wired canopy runner with holo wings and cyan visor.",
-      statsText: "+12% Speed · +25% Boost Charge",
-      stats: { speedMult: 1.12, boostChargeMult: 1.25, coinMult: 1.0, xpMult: 1.05, swingStrength: 1.05, fireRateMult: 1.05, boostDrainMult: 0.95, slashReach: 1.0 },
+      statsText: "+25% Slow-Mo Charge · +6% Speed",
+      stats: { speedMult: 1.06, boostChargeMult: 1.25, coinMult: 1.0, xpMult: 1.05, swingStrength: 1.05, fireRateMult: 1.05, boostDrainMult: 0.95, slashReach: 1.0 },
       palette: {
         fur: "#1f3d5e", furDark: "#0b1a2e", tail: "#162d47", belly: "#9be8ff", face: "#b8f2ff",
         scarf: "#00e5ff", wingFill: "rgba(92, 245, 255, 0.72)", wingFront: "rgba(170, 252, 255, 0.85)", wingStroke: "#00a6c7",
@@ -190,8 +190,8 @@ const SHOP_CATALOG = {
       icon: "❄️",
       price: 95,
       desc: "Snowy glacial ape with crystal wings and icy fur.",
-      statsText: "+15% Speed · +25% Currency Gain",
-      stats: { speedMult: 1.15, boostChargeMult: 1.15, coinMult: 1.25, xpMult: 1.1, swingStrength: 1.12, fireRateMult: 1.06, boostDrainMult: 0.92, slashReach: 1.05 },
+      statsText: "+25% Currency Gain · +10% Speed",
+      stats: { speedMult: 1.1, boostChargeMult: 1.15, coinMult: 1.25, xpMult: 1.1, swingStrength: 1.12, fireRateMult: 1.06, boostDrainMult: 0.92, slashReach: 1.05 },
       palette: {
         fur: "#dff6ff", furDark: "#3c6f96", tail: "#bfe8fa", belly: "#ffffff", face: "#ccecff",
         scarf: "#28c2ff", wingFill: "#b5efff", wingFront: "rgba(224, 249, 255, 0.94)", wingStroke: "#2c8fc7",
@@ -205,8 +205,8 @@ const SHOP_CATALOG = {
       icon: "👑",
       price: 140,
       desc: "Radiant golden fur with royal emerald cape and treasure aura.",
-      statsText: "+18% Speed · +35% Currency Gain",
-      stats: { speedMult: 1.18, boostChargeMult: 1.15, coinMult: 1.35, xpMult: 1.1, swingStrength: 1.12, fireRateMult: 1.08, boostDrainMult: 0.95, slashReach: 1.05 },
+      statsText: "+35% Currency Gain · +12% Speed",
+      stats: { speedMult: 1.12, boostChargeMult: 1.15, coinMult: 1.35, xpMult: 1.1, swingStrength: 1.12, fireRateMult: 1.08, boostDrainMult: 0.95, slashReach: 1.05 },
       palette: {
         fur: "#e6aa19", furDark: "#7a4e05", tail: "#c78b0c", belly: "#fff3b8", face: "#fff4c2",
         scarf: "#18b865", wingFill: "#fff39c", wingFront: "rgba(255, 248, 185, 0.95)", wingStroke: "#b87a09",
@@ -220,7 +220,7 @@ const SHOP_CATALOG = {
       icon: "🏜️",
       price: 185,
       desc: "Ancient desert monarch draped in gold and turquoise.",
-      statsText: "+20% Speed · +30% XP Gain",
+      statsText: "+30% XP · +20% Currency · ⚠️ +20% Speed",
       stats: { speedMult: 1.2, boostChargeMult: 1.18, coinMult: 1.2, xpMult: 1.3, swingStrength: 1.18, fireRateMult: 1.12, boostDrainMult: 0.92, slashReach: 1.1 },
       palette: {
         fur: "#c98b3e", furDark: "#5e360c", tail: "#a36824", belly: "#ffebb5", face: "#ffe6a8",
@@ -235,8 +235,8 @@ const SHOP_CATALOG = {
       icon: "🥷",
       price: 220,
       desc: "Stealthy midnight shinobi with violet smoke wings.",
-      statsText: "+24% Speed · +30% Swing Strength",
-      stats: { speedMult: 1.24, boostChargeMult: 1.2, coinMult: 1.15, xpMult: 1.15, swingStrength: 1.3, fireRateMult: 1.15, boostDrainMult: 0.9, slashReach: 1.2 },
+      statsText: "+30% Swing Strength · +20% Machete · ⚠️ +25% Speed",
+      stats: { speedMult: 1.25, boostChargeMult: 1.2, coinMult: 1.15, xpMult: 1.15, swingStrength: 1.3, fireRateMult: 1.15, boostDrainMult: 0.9, slashReach: 1.2 },
       palette: {
         fur: "#231e30", furDark: "#0c0912", tail: "#181421", belly: "#73698c", face: "#d8c7ba",
         scarf: "#ff2e55", wingFill: "rgba(148, 76, 255, 0.78)", wingFront: "rgba(182, 118, 255, 0.88)", wingStroke: "#4d1799",
@@ -250,8 +250,8 @@ const SHOP_CATALOG = {
       icon: "🐊",
       price: 265,
       desc: "Swamp-forged machete hunter with toxic bog wings.",
-      statsText: "+25% Speed · +40% Machete Reach · +25% XP",
-      stats: { speedMult: 1.25, boostChargeMult: 1.22, coinMult: 1.25, xpMult: 1.25, swingStrength: 1.25, fireRateMult: 1.15, boostDrainMult: 0.86, slashReach: 1.4 },
+      statsText: "+40% Machete Reach · +25% XP · ⚠️ +30% Speed",
+      stats: { speedMult: 1.3, boostChargeMult: 1.22, coinMult: 1.25, xpMult: 1.25, swingStrength: 1.25, fireRateMult: 1.15, boostDrainMult: 0.86, slashReach: 1.4 },
       palette: {
         fur: "#2d5230", furDark: "#0f2111", tail: "#213d23", belly: "#a5db74", face: "#b8e38a",
         scarf: "#c2ff42", wingFill: "#4d8c3e", wingFront: "rgba(128, 212, 86, 0.92)", wingStroke: "#1c4015",
@@ -265,8 +265,8 @@ const SHOP_CATALOG = {
       icon: "🔥",
       price: 320,
       desc: "Volcanic guardian with blazing flame wings and hyper-charge.",
-      statsText: "+30% Speed · +25% Boost Time · +20% Fire Rate",
-      stats: { speedMult: 1.3, boostChargeMult: 1.3, coinMult: 1.25, xpMult: 1.25, swingStrength: 1.28, fireRateMult: 1.2, boostDrainMult: 0.75, slashReach: 1.25 },
+      statsText: "+25% Slow-Mo Time · +20% Fire Rate · ⚠️ +40% Speed",
+      stats: { speedMult: 1.4, boostChargeMult: 1.3, coinMult: 1.25, xpMult: 1.25, swingStrength: 1.28, fireRateMult: 1.2, boostDrainMult: 0.75, slashReach: 1.25 },
       palette: {
         fur: "#521614", furDark: "#240706", tail: "#7a1d14", belly: "#ff9b38", face: "#ffd08a",
         scarf: "#ffdd33", wingFill: "#ff6b1a", wingFront: "rgba(255, 196, 54, 0.94)", wingStroke: "#b32400",
@@ -376,8 +376,8 @@ const SHOP_CATALOG = {
       icon: "🪵",
       price: 65,
       desc: "Carved ancient hardwood chestplate that absorbs one crash.",
-      statsText: "1 Shield (No Regen) · +12% Ragdoll Strength",
-      stats: { maxShields: 1, thorns: false, boostChargeBonus: 0, xpBonus: 0, slashBonus: 0, strengthMult: 1.12, speedBonus: 0.02, invulnBonus: 0, style: "barkwood" },
+      statsText: "1 Shield (No Regen) · +12% Strength · +4% Speed",
+      stats: { maxShields: 1, thorns: false, boostChargeBonus: 0, xpBonus: 0, slashBonus: 0, strengthMult: 1.12, speedBonus: 0.04, invulnBonus: 0, style: "barkwood" },
     },
     {
       id: "glacier",
@@ -386,8 +386,8 @@ const SHOP_CATALOG = {
       icon: "❄️",
       price: 120,
       desc: "Crystalline frost armor with shattering ice-nova thorns.",
-      statsText: "1 Shield · Frost Thorns · +12% Speed",
-      stats: { maxShields: 1, thorns: true, boostChargeBonus: 0.1, xpBonus: 0.08, slashBonus: 0.05, strengthMult: 1.16, speedBonus: 0.12, invulnBonus: 0.1, style: "glacier" },
+      statsText: "1 Shield · Frost Thorns · +10% Speed",
+      stats: { maxShields: 1, thorns: true, boostChargeBonus: 0.1, xpBonus: 0.08, slashBonus: 0.05, strengthMult: 1.16, speedBonus: 0.1, invulnBonus: 0.1, style: "glacier" },
     },
     {
       id: "knight",
@@ -396,8 +396,8 @@ const SHOP_CATALOG = {
       icon: "🛡️",
       price: 160,
       desc: "Forged steel knight helm & plate with thorny blast on break.",
-      statsText: "1 Shield · Thorns Blast · +20% Swing Strength",
-      stats: { maxShields: 1, thorns: true, boostChargeBonus: 0, xpBonus: 0.05, slashBonus: 0.1, strengthMult: 1.2, speedBonus: 0.05, invulnBonus: 0.1, style: "knight" },
+      statsText: "1 Shield · Thorns Blast · +20% Strength · +8% Speed",
+      stats: { maxShields: 1, thorns: true, boostChargeBonus: 0, xpBonus: 0.05, slashBonus: 0.1, strengthMult: 1.2, speedBonus: 0.08, invulnBonus: 0.1, style: "knight" },
     },
     {
       id: "scarabaegis",
@@ -406,8 +406,8 @@ const SHOP_CATALOG = {
       icon: "🪲",
       price: 220,
       desc: "Gilded desert war-plate blessed for rapid XP mastery.",
-      statsText: "2 Shields (No Regen) · +25% XP Gain · +18% Strength",
-      stats: { maxShields: 2, thorns: true, boostChargeBonus: 0.1, xpBonus: 0.25, slashBonus: 0.1, strengthMult: 1.18, speedBonus: 0.08, invulnBonus: 0.12, style: "scarabaegis" },
+      statsText: "2 Shields · +25% XP Gain · ⚠️ +20% Speed",
+      stats: { maxShields: 2, thorns: true, boostChargeBonus: 0.1, xpBonus: 0.25, slashBonus: 0.1, strengthMult: 1.18, speedBonus: 0.2, invulnBonus: 0.12, style: "scarabaegis" },
     },
     {
       id: "cyberaegis",
@@ -416,8 +416,8 @@ const SHOP_CATALOG = {
       icon: "💠",
       price: 280,
       desc: "High-tech exo-suit with overdrive thrusters and barrier.",
-      statsText: "1 Shield · +20% Boost Charge · +10% Speed",
-      stats: { maxShields: 1, thorns: true, boostChargeBonus: 0.2, xpBonus: 0.1, slashBonus: 0.1, strengthMult: 1.25, speedBonus: 0.1, invulnBonus: 0.15, style: "cyberaegis" },
+      statsText: "1 Shield · +20% Slow-Mo Charge · +12% Speed",
+      stats: { maxShields: 1, thorns: true, boostChargeBonus: 0.2, xpBonus: 0.1, slashBonus: 0.1, strengthMult: 1.25, speedBonus: 0.12, invulnBonus: 0.15, style: "cyberaegis" },
     },
     {
       id: "swampscale",
@@ -426,8 +426,8 @@ const SHOP_CATALOG = {
       icon: "🐊",
       price: 330,
       desc: "Gator-scale bog plate engineered for slicing monster vines.",
-      statsText: "2 Shields · +35% Machete Reach · Thorns",
-      stats: { maxShields: 2, thorns: true, boostChargeBonus: 0.12, xpBonus: 0.15, slashBonus: 0.35, strengthMult: 1.3, speedBonus: 0.1, invulnBonus: 0.16, style: "swampscale" },
+      statsText: "2 Shields · +35% Machete Reach · ⚠️ +24% Speed",
+      stats: { maxShields: 2, thorns: true, boostChargeBonus: 0.12, xpBonus: 0.15, slashBonus: 0.35, strengthMult: 1.3, speedBonus: 0.24, invulnBonus: 0.16, style: "swampscale" },
     },
     {
       id: "titan",
@@ -436,8 +436,8 @@ const SHOP_CATALOG = {
       icon: "⚔️",
       price: 420,
       desc: "Legendary diamond-gold warplate with twin shields and max force.",
-      statsText: "2 Shields (No Regen) · Thorns · +14% Speed & Max Strength",
-      stats: { maxShields: 2, thorns: true, boostChargeBonus: 0.15, xpBonus: 0.2, slashBonus: 0.25, strengthMult: 1.4, speedBonus: 0.14, invulnBonus: 0.2, style: "titan" },
+      statsText: "2 Shields · Thorns · Max Strength · ⚠️ +30% Speed",
+      stats: { maxShields: 2, thorns: true, boostChargeBonus: 0.15, xpBonus: 0.2, slashBonus: 0.25, strengthMult: 1.4, speedBonus: 0.3, invulnBonus: 0.2, style: "titan" },
     },
   ],
 };
@@ -653,7 +653,9 @@ class CanopyShop {
     const skin = this.getEquippedSkin().stats;
     const gun = this.getEquippedGun().stats;
     const armor = this.getEquippedArmor().stats;
+    const prestige = this.getPrestige();
     const mult = this.getPrestigeMult(); // 1x at P0, 2x at P1, 4x at P2, 8x at P3...
+    const speedPrestigeScale = 1.0 + 0.15 * prestige; // Gentle +15% speed trade-off per Prestige
 
     const speedBonus = (skin.speedMult - 1.0) + (armor.speedBonus || 0);
     const boostChargeBonus = (skin.boostChargeMult - 1.0) + (armor.boostChargeBonus || 0);
@@ -669,9 +671,9 @@ class CanopyShop {
     const knockbackBonus = Math.max(0, gun.knockback * armor.strengthMult - 1.0);
 
     return {
-      prestige: this.getPrestige(),
+      prestige,
       prestigeMult: mult,
-      speedMult: Math.min(2.4, 1.0 + speedBonus * mult),
+      speedMult: Math.min(2.3, 1.0 + speedBonus * speedPrestigeScale),
       boostChargeMult: 1.0 + boostChargeBonus * mult,
       boostDrainMult: Math.max(0.25, 1.0 - boostDrainReduction * mult),
       coinMult: 1.0 + coinBonus * mult,

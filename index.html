@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Canopy Swing — Flying Monkey</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23123d27'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='40'%3E%F0%9F%90%92%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=18" />
+  <link rel="stylesheet" href="style.css?v=19" />
 </head>
 <body data-biome="jungle">
   <div id="game-shell">
@@ -46,12 +46,12 @@
         <div id="score-display" class="score-display hidden" aria-live="polite">0</div>
         <div id="flight-badge" class="flight-badge hidden">✈️ FLIGHT MODE · SHIELD ACTIVE</div>
         <div id="powerup-hud" class="powerup-hud hidden"></div>
-        <div id="boost-meter-wrap" class="boost-meter-wrap hidden" title="Speed Boost Meter (Press SHIFT)">
-          <span class="boost-label">⚡ BOOST</span>
+        <div id="boost-meter-wrap" class="boost-meter-wrap hidden" title="Bullet-Time Slow-Mo Meter (Hold SHIFT)">
+          <span class="boost-label">⏳ SLOW-MO</span>
           <div class="boost-bar-track">
             <div id="boost-bar-fill" class="boost-bar-fill"></div>
           </div>
-          <span id="boost-key-hint" class="boost-key-hint">SHIFT</span>
+          <span id="boost-key-hint" class="boost-key-hint">HOLD SHIFT</span>
         </div>
       </div>
 
@@ -79,9 +79,9 @@
           <span class="touch-btn-icon">🔪</span>
           <span class="touch-btn-label">SLICE</span>
         </button>
-        <button id="touch-boost" class="touch-btn touch-boost" aria-label="Speed Boost">
-          <span class="touch-btn-icon">⚡</span>
-          <span class="touch-btn-label">BOOST</span>
+        <button id="touch-boost" class="touch-btn touch-boost" aria-label="Hold for Slow-Mo">
+          <span class="touch-btn-icon">⏳</span>
+          <span class="touch-btn-label">SLOW-MO</span>
         </button>
         <button id="touch-shoot" class="touch-btn touch-shoot" aria-label="Shoot Blaster">
           <span class="touch-btn-icon">🔫</span>
@@ -102,7 +102,7 @@
       <span>Machete</span>
       <span class="pill-sep">·</span>
       <span id="boost-keycap" class="keycap">SHIFT</span>
-      <span>Boost</span>
+      <span>Slow-Mo</span>
     </div>
 
     <!-- Biome Toast -->
@@ -165,8 +165,8 @@
             <span>Shoot enemies &amp; press <strong>C</strong> for Machete</span>
           </div>
           <div class="instruction-row">
-            <span class="keycap large boost-cap">SHIFT</span>
-            <span>Turbo Boost · Collect XP &amp; currency</span>
+            <span class="keycap large boost-cap">HOLD SHIFT</span>
+            <span>Slow-Mo Bullet Time · Counter fast OP gear!</span>
           </div>
         </div>
 
@@ -389,9 +389,9 @@
     </div>
   </div>
 
-  <script defer src="audio.js?v=18"></script>
-  <script defer src="shop.js?v=18"></script>
-  <script defer src="renderer.js?v=18"></script>
-  <script defer src="game.js?v=18"></script>
+  <script defer src="audio.js?v=19"></script>
+  <script defer src="shop.js?v=19"></script>
+  <script defer src="renderer.js?v=19"></script>
+  <script defer src="game.js?v=19"></script>
 </body>
 </html>

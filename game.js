@@ -204,10 +204,11 @@
     },
 
     boost: {
-      charge: 50, // 0..100
+      charge: 50, // 0..100 (Slow-Mo Bullet-Time meter!)
       active: false,
       minBurstTimer: 0,
       ringTimer: 0,
+      timeScale: 1.0,
     },
 
     monkey: {
@@ -568,6 +569,7 @@
       active: false,
       minBurstTimer: 0,
       ringTimer: 0,
+      timeScale: 1.0,
     };
 
     state.monkey = {
@@ -700,17 +702,17 @@
 
   function updateBoostHud(force = false) {
     const pct = Math.round(Math.max(0, Math.min(100, state.boost.charge)) * 2) / 2;
-    const isBoostOn = state.boost.active || state.boost.ringTimer > 0;
-    const isReady = !isBoostOn && pct >= 22;
+    const isSlowMoOn = state.boost.active;
+    const isReady = !isSlowMoOn && pct >= 12;
 
     if (force || pct !== lastHudBoostPct) {
       lastHudBoostPct = pct;
       boostBarFill.style.width = `${pct}%`;
     }
-    if (force || isBoostOn !== lastHudBoostActive) {
-      lastHudBoostActive = isBoostOn;
-      boostMeterWrap.classList.toggle("active", isBoostOn);
-      controlPill.classList.toggle("boosting", isBoostOn);
+    if (force || isSlowMoOn !== lastHudBoostActive) {
+      lastHudBoostActive = isSlowMoOn;
+      boostMeterWrap.classList.toggle("active", isSlowMoOn);
+      controlPill.classList.toggle("boosting", isSlowMoOn);
     }
     if (force || isReady !== lastHudBoostReady) {
       lastHudBoostReady = isReady;
@@ -1099,13 +1101,12 @@
 
   function enterFlightMode() {
     if (state.gameMode === "swing") return;
-    // If already in Flight Mode, instant turbo refuel without slowing down
+    // If already in Flight Mode, instant Slow-Mo refuel without slowing down
     if (state.flightMode) {
-      state.boost.ringTimer = Math.max(state.boost.ringTimer, 0.9);
       addBoostCharge(35);
       audio.playFlightEnter();
       spawnBoostBurst(state.monkey.x, state.monkey.y, 18);
-      addPopup(state.monkey.x, state.monkey.y - 34, "✈️ TURBO REFUEL!", "#74f7ff", 24);
+      addPopup(state.monkey.x, state.monkey.y - 34, "⏳ +35% SLOW-MO!", "#74f7ff", 22);
       return;
     }
 
@@ -1578,14 +1579,10 @@
 
   function activateBoost() {
     if (state.mode !== "PLAYING") return;
-    if (state.boost.active) return;
-    if (state.boost.charge < 22) return;
+    if (state.boost.active || state.boost.charge < 8) return;
 
     state.boost.active = true;
-    state.boost.minBurstTimer = 0.58;
     audio.playBoostStart();
-    addPopup(state.monkey.x, state.monkey.y - 36, "⚡ BOOST!", "#74f7ff", 22);
-    spawnBoostBurst(state.monkey.x, state.monkey.y, 14);
     updateBoostHud();
   }
 
@@ -2286,14 +2283,14 @@
       state.hint.timer = Math.max(0, state.hint.timer - dt);
       if (state.hint.timer === 0) hideTutorialHint();
     }
-    // Contextual first-time / early-run hints for Speed Boost & Full-Auto SMG
+    // Contextual first-time / early-run hints for Hold-to-Slow-Mo & Full-Auto SMG
     if (state.boost.charge >= 55 && !state.boost.active && state.score >= 3 && !hintProgress.seen.boost_tip) {
       showTutorialHint(
         "boost_tip",
-        "⚡",
-        isTouchDevice ? "TAP BOOST FOR TURBO!" : "PRESS SHIFT TO BOOST!",
-        "Blast forward at high speed and smash straight through obstacles!",
-        4.0
+        "⏳",
+        isTouchDevice ? "HOLD SLOW-MO FOR BULLET TIME!" : "HOLD SHIFT FOR SLOW-MO!",
+        "Slow world time to dodge tight gaps, aim shots & counter fast OP gear!",
+        4.2
       );
     } else if (
       (state.loadout.gun.stats.autoFire || state.powerups.fullAuto > 0) &&
@@ -2378,46 +2375,35 @@
       fireGun(state.aim.hasPointer);
     }
 
-    // Speed Boost meter & timers
+    // Hold-to-Slow-Mo (Bullet Time): drains while SHIFT is held (~2.5s full bar), recharges when released!
     if (state.boost.ringTimer > 0) {
       state.boost.ringTimer = Math.max(0, state.boost.ringTimer - dt);
     }
-    if (state.boost.active) {
-      state.boost.minBurstTimer = Math.max(0, state.boost.minBurstTimer - dt);
-      state.boost.charge = Math.max(0, state.boost.charge - 42 * state.loadout.stats.boostDrainMult * dt);
-      if (state.boost.charge <= 0 || (!state.boostHeld && state.boost.minBurstTimer <= 0)) {
+    const wantSlowMo = state.boostHeld && (state.boost.active ? state.boost.charge > 0 : state.boost.charge >= 8);
+    if (wantSlowMo) {
+      if (!state.boost.active) {
+        state.boost.active = true;
+        audio.playBoostStart();
+      }
+      state.boost.charge = Math.max(0, state.boost.charge - 40 * state.loadout.stats.boostDrainMult * dt);
+      if (state.boost.charge <= 0) {
         state.boost.active = false;
       }
-    } else if (state.boost.ringTimer <= 0) {
+    } else {
+      state.boost.active = false;
       // Gentle passive trickle charge
       state.boost.charge = Math.min(100, state.boost.charge + 4.5 * state.loadout.stats.boostChargeMult * dt);
     }
-    const isBoosting = state.boost.active || state.boost.ringTimer > 0;
+
+    // Smoothly ease world time scale to 0.40x during Slow-Mo (weapons/machete/aiming above stay 1.0x snappy!)
+    const targetSlowScale = state.boost.active ? 0.4 : 1.0;
+    state.boost.timeScale += (targetSlowScale - state.boost.timeScale) * Math.min(1, dt * 16);
+    dt = dt * state.boost.timeScale;
+
     const speedRatio = Math.max(1, baseSpeed / BASE_SPEED_START);
     const dynamicGravity = GRAVITY * Math.pow(speedRatio, 1.2);
 
-    const effectiveSpeed = isBoosting
-      ? baseSpeed * 1.98
-      : state.flightMode
-      ? baseSpeed * 1.28
-      : baseSpeed;
-
-    // Emit supersonic cyan/gold jet sparks while boosting
-    if (isBoosting && Math.random() < 0.45) {
-      state.particles.push({
-        kind: "sparkle",
-        x: m.x - 16,
-        y: m.y + (Math.random() - 0.5) * 14,
-        vx: -120 - Math.random() * 140,
-        vy: (Math.random() - 0.5) * 60,
-        size: 2.5 + Math.random() * 2.8,
-        rot: 0,
-        vrot: 0,
-        color: Math.random() < 0.5 ? "#74f7ff" : "#ffe675",
-        life: 0.24,
-        maxLife: 0.24,
-      });
-    }
+    const effectiveSpeed = state.flightMode ? baseSpeed * 1.28 : baseSpeed;
 
     if (state.flightMode) {
       // === GEOMETRY DASH SHIP / JETPACK JOYRIDE FLIGHT PHYSICS ===
@@ -2468,8 +2454,8 @@
         const ax = v.anchor.x;
         const ay = v.anchor.y;
 
-        // Apply speed-scaled gravity (lighter during speed boost for silky supersonic swings)
-        m.vy += (isBoosting ? dynamicGravity * 0.55 : dynamicGravity) * dt;
+        // Apply speed-scaled gravity
+        m.vy += dynamicGravity * dt;
 
         // Compute current radial & forward tangent vectors
         let dx = m.x - ax;
@@ -2486,17 +2472,17 @@
         const strength = state.loadout.stats.swingStrength;
         const minVt = effectiveSpeed * 1.15 * Math.min(1.22, strength);
         if (vt < minVt) {
-          const pumpAccel = (isBoosting ? 1350 : 780) * strength;
+          const pumpAccel = 780 * strength;
           m.vx += tx * pumpAccel * dt;
           m.vy += ty * pumpAccel * dt;
-        } else if (Math.abs(swingAngle) < 0.58 && vt < effectiveSpeed * (isBoosting ? 2.15 : 1.75) * strength) {
+        } else if (Math.abs(swingAngle) < 0.58 && vt < effectiveSpeed * 1.75 * strength) {
           // Subtle extra kick through the bottom of the arc
           m.vx += tx * 155 * strength * dt;
           m.vy += ty * 155 * strength * dt;
         }
 
         // Cap extreme tangential speed proportionally to current speed tier
-        const maxVt = Math.max(440, effectiveSpeed * (isBoosting ? 2.25 : 1.95));
+        const maxVt = Math.max(440, effectiveSpeed * 1.95);
         const newVt = m.vx * tx + m.vy * ty;
         if (newVt > maxVt) {
           const excess = newVt - maxVt;
@@ -2540,25 +2526,18 @@
         }
       } else {
         // Free-flight soaring / gliding with speed-scaled gravity so arcs stay crisp at high speed!
-        if (isBoosting) {
-          // Turbo afterburner flight: dramatically reduced gravity & snappy horizontal surge!
-          m.vy += dynamicGravity * 0.25 * dt;
-          m.vy *= Math.pow(0.26, dt); // damp vertical drift into a sleek laser dash
-          m.vx += (effectiveSpeed - m.vx) * 6.5 * dt;
-        } else {
-          m.vy += dynamicGravity * dt;
+        m.vy += dynamicGravity * dt;
 
-          // Wing-glider air cushion scales with speed so descending stays crisp & controllable
-          const glideFloor = 240 * Math.pow(speedRatio, 0.5);
-          const maxFall = 430 * Math.pow(speedRatio, 0.5);
-          if (m.vy > glideFloor) {
-            m.vy -= (m.vy - glideFloor) * 3.1 * dt;
-          }
-          if (m.vy > maxFall) m.vy = maxFall;
-
-          // Ease horizontal slingshot burst smoothly back toward cruise speed
-          m.vx += (baseSpeed - m.vx) * 2.2 * dt;
+        // Wing-glider air cushion scales with speed so descending stays crisp & controllable
+        const glideFloor = 240 * Math.pow(speedRatio, 0.5);
+        const maxFall = 430 * Math.pow(speedRatio, 0.5);
+        if (m.vy > glideFloor) {
+          m.vy -= (m.vy - glideFloor) * 3.1 * dt;
         }
+        if (m.vy > maxFall) m.vy = maxFall;
+
+        // Ease horizontal slingshot burst smoothly back toward cruise speed
+        m.vx += (baseSpeed - m.vx) * 2.2 * dt;
 
         m.x += m.vx * dt;
         m.y += m.vy * dt;
@@ -2710,7 +2689,7 @@
             GROUND_Y - sv.armTipY
           );
         if (hitArm) {
-          if (isBoosting || state.powerups.invincible > 0 || m.slashTimer > 0) {
+          if (state.powerups.invincible > 0 || m.slashTimer > 0) {
             sliceSwampVine(sv);
             audio.playVineSlice();
           } else {
@@ -2824,7 +2803,7 @@
       // Monkey vs Evil Tree Frog collision
       const dFrog = Math.hypot(m.x - frog.x, m.y - frog.y);
       if (dFrog < MONKEY_RADIUS + 16) {
-        if (isBoosting || state.powerups.invincible > 0) {
+        if (state.powerups.invincible > 0) {
           blastFrog(frog, true, m.vx, m.vy);
         } else if (state.flightMode) {
           blastFrog(frog, true, m.vx, m.vy);
@@ -2948,7 +2927,7 @@
       }
 
       if (Math.hypot(m.x - orb.x, m.y - orb.y) < MONKEY_RADIUS + 7) {
-        if (isBoosting || state.powerups.invincible > 0) {
+        if (state.powerups.invincible > 0) {
           state.venomOrbs.splice(i, 1);
           spawnBoostBurst(orb.x, orb.y, 8);
         } else {

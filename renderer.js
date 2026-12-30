@@ -283,7 +283,7 @@ class JungleRenderer {
     }
 
     // Monkey Trail (speed/glide ribbons)
-    this._drawMonkeyTrail(ctx, state.monkey, state.boost.active || state.boost.ringTimer > 0, state.flightMode);
+    this._drawMonkeyTrail(ctx, state.monkey, state.boost.active, state.flightMode);
 
     // Flying Monkey with equipped Skin, Gun, Armor & optional Jetpack Ship Rig!
     this._drawMonkey(
@@ -326,8 +326,8 @@ class JungleRenderer {
       this._drawTotemPopAnimation(ctx, W, H, state.totemBanner, mapId, state.time);
     }
 
-    // Screen-space Speed Boost wind lines & edge glow
-    if (state.boost.active || state.boost.ringTimer > 0) {
+    // Screen-space Bullet-Time Slow-Mo focus frame & dilation tint!
+    if (state.boost.active) {
       this._drawSpeedLines(ctx, W, H, state.time);
     }
 
@@ -2437,28 +2437,21 @@ class JungleRenderer {
   }
 
   _drawSpeedLines(ctx, W, H, time) {
+    // Crisp Bullet-Time Slow-Mo focus frame & subtle indigo/cyan dilation tint (zero gradients!)
     ctx.save();
-    // Subtle cyan top/bottom speed glow bands (zero per-frame radial gradients!)
-    ctx.fillStyle = "rgba(62, 232, 255, 0.1)";
-    ctx.fillRect(0, 0, W, 38);
-    ctx.fillRect(0, H - 38, W, 38);
+    ctx.fillStyle = "rgba(12, 32, 66, 0.16)";
+    ctx.fillRect(0, 0, W, H);
 
-    // Batch supersonic horizontal wind streaks into just 2 GPU stroke calls!
-    ctx.lineCap = "round";
-    ctx.lineWidth = 2.2;
-    for (let parity = 0; parity < 2; parity++) {
-      ctx.strokeStyle = parity === 0 ? "rgba(130, 252, 255, 0.42)" : "rgba(255, 235, 130, 0.35)";
-      ctx.beginPath();
-      for (let i = parity; i < 14; i += 2) {
-        const y = ((i * 43 + 17) % (H - 40)) + 20;
-        const len = 70 + (i % 4) * 45;
-        const speed = 1650 + (i % 3) * 350;
-        const x = W + len - ((time * speed + i * 190) % (W + len * 2));
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + len, y);
-      }
-      ctx.stroke();
-    }
+    // Glowing indigo/cyan focus bands along top & bottom edges
+    ctx.fillStyle = "rgba(110, 210, 255, 0.14)";
+    ctx.fillRect(0, 0, W, 28);
+    ctx.fillRect(0, H - 28, W, 28);
+
+    // Subtle pulsing focus border
+    const pulse = 0.55 + Math.sin(time * 8) * 0.2;
+    ctx.strokeStyle = `rgba(126, 232, 255, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, W - 8, H - 8);
     ctx.restore();
   }
 
@@ -2537,7 +2530,7 @@ class JungleRenderer {
 
     const isSwinging = vine.active;
     const isDead = mode === "DYING" || mode === "GAMEOVER";
-    const isBoosting = !isDead && (boost.active || boost.ringTimer > 0);
+    const isBoosting = !isDead && boost.active;
     const transitionProg = flightTransition && flightTransition.active
       ? 1 - Math.max(0, flightTransition.timer) / flightTransition.duration
       : 0;

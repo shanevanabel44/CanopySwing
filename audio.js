@@ -426,52 +426,52 @@ class JungleAudio {
     osc.stop(now + 0.13);
   }
 
-  // Turbo speed boost ignition
+  // Bullet-Time Slow-Mo engagement drop
   playBoostStart() {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Rising jet synth
+    // Deep downward time-dilation pitch sweep
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(180, now);
-    osc.frequency.exponentialRampToValueAtTime(720, now + 0.24);
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.28);
 
     const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(500, now);
-    filter.frequency.exponentialRampToValueAtTime(2400, now + 0.24);
-    filter.Q.value = 1.8;
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1800, now);
+    filter.frequency.exponentialRampToValueAtTime(320, now + 0.28);
+    filter.Q.value = 2.2;
 
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.2, now + 0.04);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.03);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
 
     osc.connect(filter);
     filter.connect(g);
     g.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.36);
+    osc.stop(now + 0.35);
 
-    // Jet roar noise
+    // Subtle airy slow-down whoosh
     if (this.noiseBuffer) {
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const nf = ctx.createBiquadFilter();
-      nf.type = "bandpass";
-      nf.frequency.setValueAtTime(700, now);
-      nf.frequency.exponentialRampToValueAtTime(2600, now + 0.28);
+      nf.type = "lowpass";
+      nf.frequency.setValueAtTime(1600, now);
+      nf.frequency.exponentialRampToValueAtTime(280, now + 0.26);
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.001, now);
-      ng.gain.linearRampToValueAtTime(0.2, now + 0.04);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      ng.gain.linearRampToValueAtTime(0.12, now + 0.03);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       src.connect(nf);
       nf.connect(ng);
       ng.connect(ctx.destination);
       src.start(now);
-      src.stop(now + 0.35);
+      src.stop(now + 0.3);
     }
   }
 
