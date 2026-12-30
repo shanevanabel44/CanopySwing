@@ -78,7 +78,7 @@ function rgbStr(c, alpha = 1) {
 class JungleRenderer {
   constructor(canvas, worldHeight, groundY) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
+    this.ctx = canvas.getContext("2d", { alpha: false }) || canvas.getContext("2d");
     this.worldHeight = worldHeight;
     this.groundY = groundY;
     this.viewWidth = 960;
@@ -88,16 +88,18 @@ class JungleRenderer {
     this._skyGrad = null;
     this._sunGrad = null;
     this._mistGrad = null;
+    this._biomeCacheKey = -1;
+    this._cachedJungleBiome = null;
 
-    // Deterministic ambient stars & drifting fireflies
-    this.stars = Array.from({ length: 55 }, (_, i) => ({
+    // Deterministic ambient stars & drifting fireflies (lean count for high FPS)
+    this.stars = Array.from({ length: 36 }, (_, i) => ({
       x: ((i * 197.3) % 1000) / 1000,
       y: ((i * 83.7) % 520) / 1000,
       r: 0.9 + (i % 3) * 0.65,
       phase: i * 1.1,
     }));
 
-    this.motes = Array.from({ length: 34 }, (_, i) => ({
+    this.motes = Array.from({ length: 16 }, (_, i) => ({
       x: (i * 137) % 1400,
       y: 60 + ((i * 89) % (groundY - 120)),
       r: 1.5 + (i % 3) * 1.1,
@@ -107,7 +109,7 @@ class JungleRenderer {
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.dpr = dpr;
@@ -140,11 +142,39 @@ class JungleRenderer {
     };
   }
 
+  getActiveBiome(state) {
+    const map = state.loadout && state.loadout.map;
+    if (map && map.id !== "jungle" && map.theme) {
+      return map.theme;
+    }
+    const q = Math.round(state.biomeProgress * 100);
+    if (q === this._biomeCacheKey && this._cachedJungleBiome) {
+      return this._cachedJungleBiome;
+    }
+    this._biomeCacheKey = q;
+    const b = this.getBlendedBiome(state.biomeProgress);
+    const jt = window.MAP_CATALOG[0].theme;
+    this._cachedJungleBiome = {
+      ...b,
+      canopyDark: jt.canopyDark,
+      canopyA: jt.canopyA,
+      canopyB: jt.canopyB,
+      groundTop: jt.groundTop,
+      groundMid: jt.groundMid,
+      groundSoilA: jt.groundSoilA,
+      groundSoilB: jt.groundSoilB,
+      grassA: jt.grassA,
+      grassB: jt.grassB,
+    };
+    return this._cachedJungleBiome;
+  }
+
   render(state) {
     const ctx = this.ctx;
     const W = this.viewWidth;
     const H = this.worldHeight;
-    const biome = this.getBlendedBiome(state.biomeProgress);
+    const mapId = (state.loadout && state.loadout.map && state.loadout.map.id) || "jungle";
+    const biome = this.getActiveBiome(state);
 
     ctx.save();
     ctx.scale(this.dpr * this.scale, this.dpr * this.scale);
@@ -163,17 +193,25 @@ class JungleRenderer {
     ctx.save();
     ctx.translate(-state.cameraX, 0);
 
-    // Tree obstacles
+    // Biome Obstacles (Trees / Sharp Icicles / Desert Cacti / Swamp Cypress)
     for (const tree of state.trees) {
       if (tree.x + tree.width + 90 < state.cameraX || tree.x - 90 > state.cameraX + W) continue;
-      this._drawTreePair(ctx, tree, biome, state.time);
+      this._drawTreePair(ctx, tree, biome, mapId, state.time);
     }
 
-    // Golden Bananas
+    // Swamp Monster Floor Vines (living Avatar-style Swamp Monster!)
+    if (state.swampVines && state.swampVines.length > 0) {
+      for (const sv of state.swampVines) {
+        if (sv.x + 110 < state.cameraX || sv.x - 110 > state.cameraX + W) continue;
+        this._drawSwampVine(ctx, sv, state.monkey, state.time);
+      }
+    }
+
+    // Biome Currency Pickups (Bananas / Snowflakes / Water Drops / Gold Coins)
     for (const b of state.bananas) {
       if (b.collected) continue;
       if (b.x + 50 < state.cameraX || b.x - 50 > state.cameraX + W) continue;
-      this._drawBanana(ctx, b, state.time);
+      this._drawCurrencyPickup(ctx, b, mapId, state.time);
     }
 
     // Canopy Speed Rings
@@ -182,30 +220,30 @@ class JungleRenderer {
       this._drawSpeedRing(ctx, ring, state.time);
     }
 
-    // Evil Tree Frogs (between the trees!)
+    // Biome Enemies (Evil Frogs / Snow Golems / Scarab Beetles / Swamp Bugs)
     for (const frog of state.frogs) {
       if (!frog.alive) continue;
       if (frog.x + 70 < state.cameraX || frog.x - 70 > state.cameraX + W) continue;
-      this._drawEvilFrog(ctx, frog, state.monkey, state.time);
+      this._drawBiomeEnemy(ctx, frog, state.monkey, mapId, state.time);
     }
 
-    // Legendary Golden Power-Up Totems (drawn in front so they're always unmistakable!)
+    // Legendary Biome Power-Up Totems (Golden Totem / Blue Ice Gem / Egyptian Amulet / Diamond)
     if (state.totems) {
       for (const totem of state.totems) {
         if (totem.collected) continue;
         if (totem.x + 60 < state.cameraX || totem.x - 60 > state.cameraX + W) continue;
-        this._drawTotem(ctx, totem, state.time);
+        this._drawTotem(ctx, totem, mapId, state.time);
       }
     }
 
-    // Articulated Ragdoll Frogs tumbling & bouncing!
+    // Articulated Ragdoll Enemies tumbling & bouncing!
     for (const rag of state.ragdolls) {
       this._drawFrogRagdoll(ctx, rag);
     }
 
-    // Frog Venom Orbs
+    // Enemy Projectiles (Venom Orbs / Snowballs / Sand Bolts)
     for (const orb of state.venomOrbs) {
-      this._drawVenomOrb(ctx, orb, state.time);
+      this._drawVenomOrb(ctx, orb, mapId, state.time);
     }
 
     // Monkey Blaster Bolts
@@ -213,8 +251,8 @@ class JungleRenderer {
       this._drawBullet(ctx, bullet);
     }
 
-    // Upper Canopy Strip (so anchors grow out of real branches)
-    this._drawUpperCanopy(ctx, state.cameraX, W, biome);
+    // Upper Canopy / Cavern Strip
+    this._drawUpperCanopy(ctx, state.cameraX, W, biome, mapId);
 
     // Vine Anchor Hooks & Target Preview
     this._drawAnchors(ctx, state, biome);
@@ -227,7 +265,7 @@ class JungleRenderer {
       this._drawAutoAimLock(ctx, state.monkey, state.autoAimTarget, state.time);
     }
 
-    // Companion Sidekick Monkey (helps blast evil frogs!)
+    // Companion Sidekick Monkey (helps blast enemies!)
     if (state.companion && state.companion.active) {
       this._drawCompanionMonkey(ctx, state.companion, state.time);
     }
@@ -250,14 +288,19 @@ class JungleRenderer {
       state.mode
     );
 
+    // Machete / Sword Crescent Slash Arc!
+    if (state.monkey.slashTimer > 0) {
+      this._drawMacheteSlash(ctx, state.monkey, state.loadout);
+    }
+
     // Particles
     this._drawParticles(ctx, state.particles);
 
-    // Floating score / banana / frog / coin popups
+    // Floating popups
     this._drawPopups(ctx, state.popups);
 
-    // Lush scrolling jungle floor
-    this._drawGround(ctx, state.cameraX, W, H, biome);
+    // Lush scrolling biome floor
+    this._drawGround(ctx, state.cameraX, W, H, biome, mapId);
 
     ctx.restore();
 
@@ -266,9 +309,9 @@ class JungleRenderer {
       this._drawFlightTransition(ctx, W, H, state);
     }
 
-    // Screen-space Minecraft-style Totem Pop-Up Fanfare!
+    // Screen-space Biome Totem Pop-Up Fanfare!
     if (state.totemBanner && state.totemBanner.timer > 0) {
-      this._drawTotemPopAnimation(ctx, W, H, state.totemBanner, state.time);
+      this._drawTotemPopAnimation(ctx, W, H, state.totemBanner, mapId, state.time);
     }
 
     // Screen-space Speed Boost wind lines & edge glow
@@ -393,197 +436,546 @@ class JungleRenderer {
     const startIdx = Math.floor(scrollX / spacing) - 1;
     const endIdx = startIdx + Math.ceil(W / spacing) + 3;
 
+    // Batch all parallax trunks + foliage puffs into ONE GPU fill call!
+    ctx.beginPath();
     for (let i = startIdx; i <= endIdx; i++) {
       const seed = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
       const x = i * spacing - scrollX + (seed - 0.5) * spacing * 0.45;
       const w = width * (0.72 + seed * 0.55);
       const lean = (seed - 0.5) * 28;
 
-      ctx.beginPath();
       ctx.moveTo(x - w * 0.65, this.groundY);
-      ctx.quadraticCurveTo(x - w * 0.35 + lean * 0.5, this.groundY * 0.5, x - w * 0.42 + lean, 0);
+      ctx.lineTo(x - w * 0.42 + lean, 0);
       ctx.lineTo(x + w * 0.42 + lean, 0);
-      ctx.quadraticCurveTo(x + w * 0.35 + lean * 0.5, this.groundY * 0.5, x + w * 0.65, this.groundY);
+      ctx.lineTo(x + w * 0.65, this.groundY);
       ctx.closePath();
-      ctx.fill();
 
-      // Occasional distant foliage puff
       const crownY = 75 + seed * 120;
-      ctx.beginPath();
-      ctx.arc(x + lean * 0.6, crownY, w * 1.35, 0, Math.PI * 2);
-      ctx.arc(x + lean * 0.6 - w, crownY + 14, w * 0.9, 0, Math.PI * 2);
-      ctx.arc(x + lean * 0.6 + w, crownY + 12, w * 0.95, 0, Math.PI * 2);
-      ctx.fill();
+      const cx = x + lean * 0.6;
+      ctx.moveTo(cx + w * 1.35, crownY);
+      ctx.arc(cx, crownY, w * 1.35, 0, Math.PI * 2);
+    }
+    ctx.fill();
 
-      // Subtle swaying background vine on nearer layer
-      if (time > 0 && i % 2 === 0) {
+    // Batch swaying background vines into ONE stroke call
+    if (time > 0) {
+      ctx.strokeStyle = rgbStr(color, alpha * 0.85);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let i = startIdx; i <= endIdx; i += 2) {
+        const seed = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+        const x = i * spacing - scrollX + (seed - 0.5) * spacing * 0.45;
+        const w = width * (0.72 + seed * 0.55);
+        const lean = (seed - 0.5) * 28;
         const vx = x + lean + w * 0.8;
         const sway = Math.sin(time * 1.4 + i) * 14;
-        ctx.strokeStyle = rgbStr(color, alpha * 0.85);
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
         ctx.moveTo(vx, 0);
         ctx.quadraticCurveTo(vx + sway, 150, vx + sway * 1.4, 240 + seed * 110);
-        ctx.stroke();
       }
+      ctx.stroke();
     }
     ctx.restore();
   }
 
   _drawAmbientMotes(ctx, W, biome, cameraX, time) {
     ctx.save();
-    const fireflyBase = `rgb(${biome.firefly[0]},${biome.firefly[1]},${biome.firefly[2]})`;
-    ctx.fillStyle = fireflyBase;
+    ctx.fillStyle = rgbStr(biome.firefly);
+    const wrapW = W + 120;
+
+    // Batch all mote halos into 1 draw call, then all mote cores into 1 draw call!
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath();
     for (let i = 0; i < this.motes.length; i++) {
       const m = this.motes[i];
-      const sx = (((m.x - cameraX * 0.55) % (W + 120)) + (W + 120)) % (W + 120) - 60;
+      const sx = (((m.x - cameraX * 0.55) % wrapW) + wrapW) % wrapW - 60;
       const sy = m.y + Math.sin(time * 1.6 + m.phase) * 16;
-      const pulse = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.1 + m.phase));
-
-      ctx.globalAlpha = 0.22 * pulse;
-      ctx.beginPath();
-      ctx.arc(sx, sy, m.r * 3.4, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.globalAlpha = 0.85 * pulse;
-      ctx.beginPath();
-      ctx.arc(sx, sy, m.r * 1.15, 0, Math.PI * 2);
-      ctx.fill();
+      const r = m.r * 3.1;
+      ctx.moveTo(sx + r, sy);
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
     }
+    ctx.fill();
+
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    for (let i = 0; i < this.motes.length; i++) {
+      const m = this.motes[i];
+      const sx = (((m.x - cameraX * 0.55) % wrapW) + wrapW) % wrapW - 60;
+      const sy = m.y + Math.sin(time * 1.6 + m.phase) * 16;
+      const r = m.r * 1.1;
+      ctx.moveTo(sx + r, sy);
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
     ctx.restore();
   }
 
-  _drawUpperCanopy(ctx, cameraX, W, biome) {
+  _drawUpperCanopy(ctx, cameraX, W, biome, mapId) {
     const step = 96;
     const startIdx = Math.floor((cameraX - 120) / step);
     const endIdx = Math.ceil((cameraX + W + 120) / step);
 
-    // Deep canopy shadow strip
-    ctx.fillStyle = "#123b26";
+    ctx.fillStyle = biome.canopyDark || "#123b26";
     ctx.fillRect(cameraX - 100, -40, W + 200, 62);
 
-    for (let i = startIdx; i <= endIdx; i++) {
-      const seed = Math.abs(Math.sin(i * 45.123) * 19384.2) % 1;
-      const cx = i * step + (seed - 0.5) * 26;
-      const r = 34 + seed * 18;
-      const cy = 14 + (seed - 0.5) * 10;
-
-      ctx.fillStyle = i % 2 === 0 ? "#1b5936" : "#226b3f";
+    // Batch even & odd canopy shapes into just 2 GPU fill calls!
+    for (let parity = 0; parity < 2; parity++) {
+      ctx.fillStyle = parity === 0 ? (biome.canopyA || "#1b5936") : (biome.canopyB || "#226b3f");
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Sunlit leaf highlight edge
-      ctx.fillStyle = rgbStr(biome.sunColor, 0.16);
-      ctx.beginPath();
-      ctx.arc(cx + 4, cy + 5, r * 0.72, 0.15 * Math.PI, 0.85 * Math.PI);
+      for (let i = startIdx; i <= endIdx; i++) {
+        if ((i & 1) !== parity) continue;
+        const seed = Math.abs(Math.sin(i * 45.123) * 19384.2) % 1;
+        const cx = i * step + (seed - 0.5) * 26;
+        const r = 34 + seed * 18;
+        const cy = 14 + (seed - 0.5) * 10;
+        if (mapId === "ice") {
+          ctx.moveTo(cx - r, -10);
+          ctx.lineTo(cx, cy + r * 0.7);
+          ctx.lineTo(cx + r, -10);
+          ctx.closePath();
+        } else {
+          ctx.moveTo(cx + r, cy);
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        }
+      }
       ctx.fill();
     }
   }
 
-  _drawTreePair(ctx, tree, biome, time) {
+  _drawTreePair(ctx, tree, biome, mapId, time) {
+    if (mapId === "ice") {
+      this._drawIceObstaclePair(ctx, tree);
+      return;
+    }
+    if (mapId === "desert") {
+      this._drawCactusObstaclePair(ctx, tree);
+      return;
+    }
+
+    const isSwamp = mapId === "swamp";
     const x = tree.x;
     const w = tree.width;
     const topH = tree.gapY - tree.gapH / 2;
     const botY = tree.gapY + tree.gapH / 2;
     const botH = this.groundY - botY;
 
-    // --- TOP TREE (descending massive jungle bough + lush canopy crown) ---
+    // --- TOP TREE (Jungle or overgrown Swampier Cypress!) ---
     if (topH > 6) {
-      this._drawBarkColumn(ctx, x, 0, w, topH - 12, true, tree.seed);
+      this._drawBarkColumn(ctx, x, 0, w, topH - 12, true, tree.seed, isSwamp);
 
-      // Rounded wooden branch cap at bottom of top obstacle
-      ctx.fillStyle = "#52321c";
+      ctx.fillStyle = isSwamp ? "#2b3822" : "#52321c";
       this._roundRect(ctx, x - 6, topH - 22, w + 12, 22, 10);
       ctx.fill();
 
-      // Lush overlapping canopy foliage aligned cleanly with the solid branch cap hitbox
       const puffs = 5;
       for (let i = 0; i < puffs; i++) {
         const px = x - 3 + ((w + 6) * i) / (puffs - 1);
         const py = topH - 16 + Math.sin(i * 1.7 + tree.seed) * 3;
         const pr = 13 + (i % 2) * 3.5;
-        ctx.fillStyle = i % 2 === 0 ? "#1e6339" : "#2b7e46";
+        ctx.fillStyle = isSwamp
+          ? (i % 2 === 0 ? "#1f4722" : "#2f632b")
+          : (i % 2 === 0 ? "#1e6339" : "#2b7e46");
         ctx.beginPath();
         ctx.arc(px, py, pr, 0, Math.PI * 2);
         ctx.fill();
 
-        // Highlight leaf rim
-        ctx.fillStyle = "#52b665";
+        ctx.fillStyle = isSwamp ? "#6ea644" : "#52b665";
         ctx.beginPath();
         ctx.arc(px + 2, py + 2.5, pr * 0.56, 0.1 * Math.PI, 0.9 * Math.PI);
         ctx.fill();
       }
 
-      // Decorative dangling mini-vines on sides of top canopy
-      ctx.strokeStyle = "#3c9a4d";
-      ctx.lineWidth = 2.5;
+      // Dripping Spanish moss curtains on Swamp trees (decorative vines on Jungle)
+      ctx.strokeStyle = isSwamp ? "#4f7a34" : "#3c9a4d";
+      ctx.lineWidth = isSwamp ? 3.2 : 2.5;
       const sway = Math.sin(time * 2.1 + tree.seed) * 5;
-      ctx.beginPath();
-      ctx.moveTo(x - 4, topH - 6);
-      ctx.quadraticCurveTo(x - 6 + sway, topH + 10, x - 3 + sway * 1.3, topH + 22);
-      ctx.stroke();
+      const mossCount = isSwamp ? 5 : 2;
+      for (let m = 0; m < mossCount; m++) {
+        const mx = isSwamp ? x + 4 + (m * (w - 8)) / (mossCount - 1) : (m === 0 ? x - 4 : x + w + 4);
+        const len = isSwamp ? 24 + (m % 2) * 14 : 20;
+        ctx.beginPath();
+        ctx.moveTo(mx, topH - 6);
+        ctx.quadraticCurveTo(mx + sway, topH + len * 0.5, mx + sway * 1.2, topH + len);
+        ctx.stroke();
+      }
 
-      ctx.beginPath();
-      ctx.moveTo(x + w + 4, topH - 8);
-      ctx.quadraticCurveTo(x + w + 6 + sway, topH + 7, x + w + 3 + sway, topH + 18);
-      ctx.stroke();
-
-      // Tropical blossom accent
-      this._drawBlossom(ctx, x + w * 0.72, topH - 14, biome.starAlpha > 0.4);
+      this._drawBlossom(ctx, x + w * 0.72, topH - 14, isSwamp || biome.starAlpha > 0.4);
     }
 
-    // --- BOTTOM TREE (towering gnarled trunk rising from mossy roots) ---
+    // --- BOTTOM TREE ---
     if (botH > 6) {
-      this._drawBarkColumn(ctx, x, botY + 12, w, botH - 12, false, tree.seed + 3.1);
+      this._drawBarkColumn(ctx, x, botY + 12, w, botH - 12, false, tree.seed + 3.1, isSwamp);
 
-      // Flared tree roots at ground level
-      ctx.fillStyle = "#4d2f1a";
+      // Flared cypress/jungle roots
+      ctx.fillStyle = isSwamp ? "#26331e" : "#4d2f1a";
       ctx.beginPath();
-      ctx.moveTo(x - 16, this.groundY + 4);
-      ctx.quadraticCurveTo(x - 2, this.groundY - 22, x + 6, this.groundY - 46);
-      ctx.lineTo(x + w - 6, this.groundY - 46);
-      ctx.quadraticCurveTo(x + w + 2, this.groundY - 22, x + w + 16, this.groundY + 4);
+      ctx.moveTo(x - (isSwamp ? 22 : 16), this.groundY + 4);
+      ctx.quadraticCurveTo(x - 2, this.groundY - 24, x + 6, this.groundY - 50);
+      ctx.lineTo(x + w - 6, this.groundY - 50);
+      ctx.quadraticCurveTo(x + w + 2, this.groundY - 24, x + w + (isSwamp ? 22 : 16), this.groundY + 4);
       ctx.closePath();
       ctx.fill();
 
-      // Mossy woody crown cap on top of bottom trunk
-      ctx.fillStyle = "#5c3921";
+      ctx.fillStyle = isSwamp ? "#304024" : "#5c3921";
       this._roundRect(ctx, x - 7, botY, w + 14, 24, 11);
       ctx.fill();
 
-      // Bright green moss cushion on top rim
-      ctx.fillStyle = "#3ca152";
+      ctx.fillStyle = isSwamp ? "#5b9138" : "#3ca152";
       this._roundRect(ctx, x - 8, botY - 2, w + 16, 11, 6);
       ctx.fill();
 
-      // Leafy tufts / ferns perched on the trunk crown
       for (let i = 0; i < 4; i++) {
         const lx = x + 6 + i * ((w - 12) / 3);
-        ctx.fillStyle = i % 2 === 0 ? "#65cc6e" : "#308944";
+        ctx.fillStyle = isSwamp
+          ? (i % 2 === 0 ? "#8ec44d" : "#3b6e28")
+          : (i % 2 === 0 ? "#65cc6e" : "#308944");
         ctx.beginPath();
         ctx.ellipse(lx, botY + 2, 11, 6, (i - 1.5) * 0.25, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Small glowing flower on bottom trunk side
       if (botH > 85) {
-        this._drawBlossom(ctx, x + 14, botY + 48, biome.starAlpha > 0.4);
+        this._drawBlossom(ctx, x + 14, botY + 48, isSwamp || biome.starAlpha > 0.4);
       }
     }
   }
 
-  _drawBarkColumn(ctx, x, y, w, h, isTop, seed) {
+  _drawIceObstaclePair(ctx, tree) {
+    const x = tree.x;
+    const w = tree.width;
+    const topH = tree.gapY - tree.gapH / 2;
+    const botY = tree.gapY + tree.gapH / 2;
+    const botH = this.groundY - botY;
+
+    // --- TOP SHARP ICICLE CLUSTER ---
+    if (topH > 6) {
+      // Main faceted ice column tapering into sharp icicle teeth
+      ctx.fillStyle = "#5cbbe6";
+      ctx.fillRect(x, 0, w, Math.max(0, topH - 22));
+      ctx.fillStyle = "#9ce6ff";
+      ctx.fillRect(x + w * 0.16, 0, w * 0.34, Math.max(0, topH - 22));
+      ctx.fillStyle = "#2b7fb3";
+      ctx.fillRect(x + w * 0.76, 0, w * 0.24, Math.max(0, topH - 22));
+
+      // Sharp jagged icicle tips along bottom cap
+      const spikes = 3;
+      const sw = (w + 12) / spikes;
+      for (let i = 0; i < spikes; i++) {
+        const sx = x - 6 + i * sw;
+        const tipY = i === 1 ? topH + 2 : topH - 4;
+        ctx.fillStyle = i === 1 ? "#8fe2ff" : "#5cbbe6";
+        ctx.beginPath();
+        ctx.moveTo(sx, topH - 24);
+        ctx.lineTo(sx + sw * 0.5, tipY);
+        ctx.lineTo(sx + sw, topH - 24);
+        ctx.closePath();
+        ctx.fill();
+
+        // Bright crystal edge highlight
+        ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.beginPath();
+        ctx.moveTo(sx + sw * 0.18, topH - 24);
+        ctx.lineTo(sx + sw * 0.5, tipY);
+        ctx.lineTo(sx + sw * 0.52, topH - 24);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // --- BOTTOM SHARP GLACIAL SPIRE ---
+    if (botH > 6) {
+      ctx.fillStyle = "#4aa9d9";
+      ctx.fillRect(x, botY + 22, w, Math.max(0, botH - 22));
+      ctx.fillStyle = "#96e4ff";
+      ctx.fillRect(x + w * 0.18, botY + 22, w * 0.32, Math.max(0, botH - 22));
+      ctx.fillStyle = "#256e9e";
+      ctx.fillRect(x + w * 0.75, botY + 22, w * 0.25, Math.max(0, botH - 22));
+
+      // Sharp upward ice crystal peaks
+      const spikes = 3;
+      const sw = (w + 14) / spikes;
+      for (let i = 0; i < spikes; i++) {
+        const sx = x - 7 + i * sw;
+        const tipY = i === 1 ? botY - 2 : botY + 4;
+        ctx.fillStyle = i === 1 ? "#aeeaff" : "#67c5ed";
+        ctx.beginPath();
+        ctx.moveTo(sx, botY + 24);
+        ctx.lineTo(sx + sw * 0.5, tipY);
+        ctx.lineTo(sx + sw, botY + 24);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+        ctx.beginPath();
+        ctx.moveTo(sx + sw * 0.2, botY + 24);
+        ctx.lineTo(sx + sw * 0.5, tipY);
+        ctx.lineTo(sx + sw * 0.52, botY + 24);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  _drawCactusObstaclePair(ctx, tree) {
+    const x = tree.x;
+    const w = tree.width;
+    const topH = tree.gapY - tree.gapH / 2;
+    const botY = tree.gapY + tree.gapH / 2;
+    const botH = this.groundY - botY;
+
+    const drawCactusColumn = (cx, cy, cw, ch, isTop) => {
+      if (ch <= 4) return;
+      // Rich ribbed saguaro cactus body
+      ctx.fillStyle = "#2e8a47";
+      this._roundRect(ctx, cx, cy, cw, ch, 14);
+      ctx.fill();
+
+      // Sunlit & shaded cactus vertical ribs
+      ctx.fillStyle = "#48b05b";
+      ctx.fillRect(cx + cw * 0.18, cy + 8, cw * 0.24, Math.max(0, ch - 16));
+      ctx.fillStyle = "#1d6331";
+      ctx.fillRect(cx + cw * 0.72, cy + 8, cw * 0.2, Math.max(0, ch - 16));
+
+      // Little cactus spines along edges
+      ctx.strokeStyle = "#fff1b8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let sy = cy + 18; sy < cy + ch - 12; sy += 22) {
+        ctx.moveTo(cx, sy);
+        ctx.lineTo(cx - 5, sy - 3);
+        ctx.moveTo(cx + cw, sy + 6);
+        ctx.lineTo(cx + cw + 5, sy + 3);
+      }
+      ctx.stroke();
+
+      // Classic saguaro side arm if tall enough!
+      if (ch > 110) {
+        const armY = isTop ? cy + ch - 68 : cy + 48;
+        const side = Math.sin(tree.seed) > 0 ? 1 : -1;
+        const ax = side > 0 ? cx + cw - 2 : cx - 18;
+        ctx.fillStyle = "#2e8a47";
+        this._roundRect(ctx, ax, armY, 20, 14, 6);
+        ctx.fill();
+        this._roundRect(ctx, side > 0 ? cx + cw + 8 : cx - 22, isTop ? armY : armY - 26, 14, 38, 7);
+        ctx.fill();
+      }
+
+      // Bright desert cactus blossom on tip!
+      const flowerY = isTop ? cy + ch - 6 : cy + 6;
+      this._drawBlossom(ctx, cx + cw * 0.5, flowerY, false);
+    };
+
+    if (topH > 6) drawCactusColumn(x - 2, -14, w + 4, topH + 15, true);
+    if (botH > 6) drawCactusColumn(x - 2, botY - 1, w + 4, botH + 14, false);
+  }
+
+  _drawSwampVine(ctx, sv, monkey, time) {
+    const gy = this.groundY;
+    const rise = sv.rise || 0;
+    const sway = Math.sin(time * 4.5 + sv.phase) * 8;
+    const bodyH = 95 * rise;
+    const shoulderY = gy - bodyH + 14;
+    const headY = gy - bodyH - 12;
+
+    ctx.save();
+
+    // 1. Bubbling murky swamp water eruption collar at the floor!
+    ctx.fillStyle = "#4f8c30";
+    ctx.beginPath();
+    ctx.ellipse(sv.x, gy + 2, 34 + rise * 14, 10 + rise * 5, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = "#a8ff4d";
+    const bub = Math.sin(time * 9 + sv.phase) * 4;
+    ctx.beginPath();
+    ctx.arc(sv.x - 24, gy - 2 + bub * 0.4, 4, 0, Math.PI * 2);
+    ctx.arc(sv.x + 22, gy - 3 - bub * 0.4, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Massive Avatar-style Living Woven-Vine Swamp Monster Body!
+    if (rise > 0.05) {
+      ctx.fillStyle = "#163d18";
+      ctx.strokeStyle = "#081c09";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(sv.x - 36, gy + 4);
+      ctx.quadraticCurveTo(sv.x - 42 + sway * 0.3, shoulderY + 12, sv.x - 28 + sway * 0.4, shoulderY - 8);
+      ctx.quadraticCurveTo(sv.x, headY - 22, sv.x + 28 + sway * 0.4, shoulderY - 8);
+      ctx.quadraticCurveTo(sv.x + 42 + sway * 0.3, shoulderY + 12, sv.x + 36, gy + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Criss-crossing dark-green living vine bands woven across chest (Avatar vine-bender look!)
+      ctx.strokeStyle = "#2b6b29";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sv.x - 28, gy - 8);
+      ctx.quadraticCurveTo(sv.x, shoulderY + 26, sv.x + 26, shoulderY + 4);
+      ctx.moveTo(sv.x + 28, gy - 10);
+      ctx.quadraticCurveTo(sv.x, shoulderY + 20, sv.x - 24, shoulderY + 2);
+      ctx.moveTo(sv.x - 16, gy - 4);
+      ctx.lineTo(sv.x - 10 + sway * 0.3, shoulderY + 4);
+      ctx.moveTo(sv.x + 16, gy - 4);
+      ctx.lineTo(sv.x + 10 + sway * 0.3, shoulderY + 4);
+      ctx.stroke();
+
+      // Looming vine-hooded hollow head
+      const hx = sv.x + sway * 0.35;
+      ctx.fillStyle = "#0a1c0b";
+      ctx.beginPath();
+      ctx.ellipse(hx, headY + 4, 15, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glowing eerie Swamp Monster eyes tracking the monkey!
+      const lookAng = monkey ? Math.atan2(monkey.y - headY, monkey.x - hx) : -Math.PI;
+      const ex = Math.cos(lookAng) * 2.2;
+      const ey = Math.sin(lookAng) * 2.2;
+      ctx.fillStyle = sv.sliced ? "#7fa86a" : "#e8ff47";
+      ctx.beginPath();
+      ctx.ellipse(hx - 6 + ex, headY + 2 + ey, 4.5, 3, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(hx + 6 + ex, headY + 2 + ey, 4.5, 3, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!sv.sliced) {
+        ctx.strokeStyle = "#b5ff4d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(hx - 8, headY + 11);
+        ctx.lineTo(hx - 3, headY + 9);
+        ctx.lineTo(hx + 2, headY + 12);
+        ctx.lineTo(hx + 8, headY + 10);
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = "#e8ff47";
+      ctx.beginPath();
+      ctx.arc(sv.x - 7, gy - 4, 3.2, 0, Math.PI * 2);
+      ctx.arc(sv.x + 7, gy - 4, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Actively Reaching / Lunging Dark-Green Monster Vine Arm!
+    const armOriginX = sv.x - 16 + sway * 0.35;
+    const armOriginY = Math.min(gy - 6, shoulderY + 6);
+    const tipX = sv.armTipX !== undefined ? sv.armTipX : sv.x - sway * 0.5;
+    const tipY = sv.sliced ? Math.min(gy - 16, armOriginY - 12) : (sv.armTipY !== undefined ? sv.armTipY : sv.topY);
+
+    if (rise > 0.08 && !sv.sliced) {
+      const ctrlX = (armOriginX + tipX) * 0.5 + sway * 1.4;
+      const ctrlY = (armOriginY + tipY) * 0.5;
+
+      ctx.strokeStyle = "#081c09";
+      ctx.lineWidth = 15;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(armOriginX, armOriginY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#1f5e21";
+      ctx.lineWidth = 9.5;
+      ctx.beginPath();
+      ctx.moveTo(armOriginX, armOriginY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+      ctx.stroke();
+
+      ctx.fillStyle = "#79c43b";
+      ctx.beginPath();
+      for (let t = 0.25; t <= 0.85; t += 0.2) {
+        const omt = 1 - t;
+        const vx = omt * omt * armOriginX + 2 * omt * t * ctrlX + t * t * tipX;
+        const vy = omt * omt * armOriginY + 2 * omt * t * ctrlY + t * t * tipY;
+        const side = Math.round(t * 10) % 2 === 0 ? 1 : -1;
+        ctx.moveTo(vx, vy - 5);
+        ctx.lineTo(vx + side * 12, vy);
+        ctx.lineTo(vx, vy + 5);
+        ctx.closePath();
+      }
+      ctx.fill();
+
+      // Grasping 3-fingered Swamp Monster vine hand reaching at the player!
+      ctx.strokeStyle = "#2b7329";
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - 13, tipY - 12);
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - 2, tipY - 16);
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX + 12, tipY - 11);
+      ctx.stroke();
+    } else if (sv.sliced && sv.cutAlpha > 0) {
+      ctx.globalAlpha = sv.cutAlpha;
+      ctx.translate(sv.cutX, sv.cutY);
+      ctx.rotate(sv.cutRot);
+      ctx.strokeStyle = "#1f5e21";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, -sv.cutLen * 0.5);
+      ctx.lineTo(0, sv.cutLen * 0.5);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  _drawMacheteSlash(ctx, m, loadout) {
+    const prog = 1 - m.slashTimer / 0.22; // 0 -> 1
+    const reach = 74 * ((loadout && loadout.stats && loadout.stats.slashReach) || 1.0);
+    const alpha = Math.max(0, 1 - prog);
+
+    ctx.save();
+    ctx.translate(m.x + 12, m.y);
+    ctx.globalAlpha = alpha;
+
+    // Wide gleaming steel-emerald crescent machete arc!
+    const startAng = -1.25 + prog * 0.55;
+    const endAng = 1.15 + prog * 0.35;
+
+    ctx.strokeStyle = "#b8ffd4";
+    ctx.lineWidth = 12 * (1 - prog * 0.5);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(0, 0, reach * 0.72, startAng, endAng);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 5 * (1 - prog * 0.4);
+    ctx.beginPath();
+    ctx.arc(0, 0, reach * 0.78, startAng + 0.12, endAng - 0.08);
+    ctx.stroke();
+
+    // Sweeping steel machete blade silhouette
+    const bladeAng = lerp(-1.15, 1.15, Math.min(1, prog * 1.4));
+    ctx.rotate(bladeAng);
+    ctx.fillStyle = "#dce8ee";
+    ctx.strokeStyle = "#2b3b42";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(10, -4);
+    ctx.lineTo(reach * 0.85, -7);
+    ctx.lineTo(reach * 0.92, 0);
+    ctx.lineTo(reach * 0.78, 5);
+    ctx.lineTo(10, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  _drawBarkColumn(ctx, x, y, w, h, isTop, seed, isSwamp = false) {
     if (h <= 0) return;
 
-    // Fast cylindrical shaded bark strips (zero per-frame gradient allocations!)
-    ctx.fillStyle = "#5a361e";
+    // Fast cylindrical shaded bark strips (darker mossy tone in Swamp!)
+    ctx.fillStyle = isSwamp ? "#323d28" : "#5a361e";
     ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = "#3b2313";
+    ctx.fillStyle = isSwamp ? "#1d2616" : "#3b2313";
     ctx.fillRect(x, y, w * 0.16, h);
-    ctx.fillStyle = "#7b4d2d";
+    ctx.fillStyle = isSwamp ? "#445435" : "#7b4d2d";
     ctx.fillRect(x + w * 0.24, y, w * 0.36, h);
-    ctx.fillStyle = "#331d0f";
+    ctx.fillStyle = isSwamp ? "#192113" : "#331d0f";
     ctx.fillRect(x + w * 0.84, y, w * 0.16, h);
 
     // Subtle organic bark ridges
@@ -652,16 +1044,102 @@ class JungleRenderer {
     ctx.restore();
   }
 
-  _drawBanana(ctx, b, time) {
+  _drawCurrencyPickup(ctx, b, mapId, time) {
     const bob = Math.sin(time * 4.2 + b.phase) * 6;
     const x = b.x;
     const y = b.y + bob;
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(Math.sin(time * 2.5 + b.phase) * 0.16);
 
-    // Warm golden aura (fast concentric circles)
+    if (mapId === "ice") {
+      // Glowing 6-pointed Snowflake currency!
+      ctx.rotate(time * 1.1 + b.phase);
+      ctx.fillStyle = "rgba(130, 232, 255, 0.22)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 21, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = "round";
+      for (let i = 0; i < 3; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 3);
+        ctx.beginPath();
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(12, 0);
+        ctx.moveTo(7, -4);
+        ctx.lineTo(10, 0);
+        ctx.lineTo(7, 4);
+        ctx.moveTo(-7, -4);
+        ctx.lineTo(-10, 0);
+        ctx.lineTo(-7, 4);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = "#8cf0ff";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (mapId === "desert") {
+      // Sparkling Oasis Water Drop currency!
+      ctx.fillStyle = "rgba(62, 215, 255, 0.22)";
+      ctx.beginPath();
+      ctx.arc(0, 2, 21, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#36c9ff";
+      ctx.strokeStyle = "#0b5c8c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.bezierCurveTo(13, 0, 12, 13, 0, 13);
+      ctx.bezierCurveTo(-12, 13, -13, 0, 0, -14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#d4f7ff";
+      ctx.beginPath();
+      ctx.ellipse(-3.5, 2, 2.6, 5, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (mapId === "swamp") {
+      // Gleaming Gold Coin currency!
+      const spinX = 0.65 + 0.35 * Math.abs(Math.cos(time * 3 + b.phase));
+      ctx.fillStyle = "rgba(255, 224, 88, 0.2)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 21, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.scale(spinX, 1);
+      ctx.fillStyle = "#ffd642";
+      ctx.strokeStyle = "#8c5704";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "#fff6b8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Jungle default: Golden Banana!
+    ctx.rotate(Math.sin(time * 2.5 + b.phase) * 0.16);
     ctx.fillStyle = "rgba(255, 224, 88, 0.18)";
     ctx.beginPath();
     ctx.arc(0, 0, 23, 0, Math.PI * 2);
@@ -671,7 +1149,6 @@ class JungleRenderer {
     ctx.arc(0, 0, 14, 0, Math.PI * 2);
     ctx.fill();
 
-    // Banana crescent
     ctx.fillStyle = "#ffd93b";
     ctx.strokeStyle = "#9c6306";
     ctx.lineWidth = 2;
@@ -683,7 +1160,6 @@ class JungleRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Highlight shine
     ctx.strokeStyle = "#fff8bd";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -691,7 +1167,6 @@ class JungleRenderer {
     ctx.quadraticCurveTo(4, -1, 7, 7);
     ctx.stroke();
 
-    // Stem tip
     ctx.fillStyle = "#6e4710";
     ctx.fillRect(-13, -11, 4, 4);
 
@@ -896,23 +1371,128 @@ class JungleRenderer {
     ctx.restore();
   }
 
-  _drawTotemGlyph(ctx, scale = 1) {
+  _drawTotemGlyph(ctx, scale = 1, mapId = "jungle") {
     ctx.save();
     ctx.scale(scale, scale);
 
-    // Outstretched golden Totem wings/arms (classic Minecraft Totem of Undying silhouette!)
+    if (mapId === "ice") {
+      // Faceted glowing Blue Ice Gem!
+      ctx.fillStyle = "#2bb8ff";
+      ctx.strokeStyle = "#0b4978";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -22);
+      ctx.lineTo(15, -6);
+      ctx.lineTo(11, 14);
+      ctx.lineTo(0, 22);
+      ctx.lineTo(-11, 14);
+      ctx.lineTo(-15, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#b5f3ff";
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.lineTo(8, -5);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-11, -5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-4, -13, 4, 6);
+      ctx.restore();
+      return;
+    }
+
+    if (mapId === "desert") {
+      // Winged Golden Egyptian Amulet with glowing turquoise Eye/Jewel!
+      ctx.fillStyle = "#f2b824";
+      ctx.strokeStyle = "#6e4204";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-22, -4);
+      ctx.lineTo(-7, -10);
+      ctx.lineTo(-7, 4);
+      ctx.lineTo(-18, 6);
+      ctx.closePath();
+      ctx.moveTo(22, -4);
+      ctx.lineTo(7, -10);
+      ctx.lineTo(7, 4);
+      ctx.lineTo(18, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, -11, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(-4, -4, 8, 22);
+      ctx.strokeRect(-4, -4, 8, 22);
+      ctx.fillRect(-10, 2, 20, 5);
+      ctx.strokeRect(-10, 2, 20, 5);
+
+      ctx.fillStyle = "#29f2e4";
+      ctx.beginPath();
+      ctx.arc(0, -11, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#d6fffa";
+      ctx.fillRect(-2, -13, 2, 2);
+      ctx.restore();
+      return;
+    }
+
+    if (mapId === "swamp") {
+      // Radiant Sparkling Swamp Diamond!
+      ctx.fillStyle = "#4ff5ff";
+      ctx.strokeStyle = "#0b5c78";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-12, -14);
+      ctx.lineTo(12, -14);
+      ctx.lineTo(20, -2);
+      ctx.lineTo(0, 20);
+      ctx.lineTo(-20, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#d4fcff";
+      ctx.beginPath();
+      ctx.moveTo(-10, -13);
+      ctx.lineTo(10, -13);
+      ctx.lineTo(7, -2);
+      ctx.lineTo(-7, -2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-18, -2);
+      ctx.lineTo(18, -2);
+      ctx.moveTo(-7, -2);
+      ctx.lineTo(0, 18);
+      ctx.moveTo(7, -2);
+      ctx.lineTo(0, 18);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Jungle default: Outstretched golden Minecraft-style Totem!
     ctx.fillStyle = "#e8a81c";
     ctx.strokeStyle = "#6e4204";
     ctx.lineWidth = 2;
     ctx.fillRect(-19, -5, 38, 9);
     ctx.strokeRect(-19, -5, 38, 9);
 
-    // Bright gold wing tip highlights
     ctx.fillStyle = "#fff199";
     ctx.fillRect(-17, -3, 6, 4);
     ctx.fillRect(11, -3, 6, 4);
 
-    // Tapered golden torso + lower pedestal
     ctx.fillStyle = "#f2bc2e";
     ctx.fillRect(-9, -6, 18, 17);
     ctx.strokeRect(-9, -6, 18, 17);
@@ -921,22 +1501,18 @@ class JungleRenderer {
     ctx.fillRect(-6, 11, 12, 8);
     ctx.strokeRect(-6, 11, 12, 8);
 
-    // Chest emerald inlay pixel
     ctx.fillStyle = "#2ee87c";
     ctx.fillRect(-3, 2, 6, 5);
     ctx.fillStyle = "#b8ffd4";
     ctx.fillRect(-2, 3, 2, 2);
 
-    // Sculpted golden head block
     ctx.fillStyle = "#ffd647";
     ctx.fillRect(-10, -20, 20, 15);
     ctx.strokeRect(-10, -20, 20, 15);
 
-    // Top brow / highlight bevel
     ctx.fillStyle = "#fff5b8";
     ctx.fillRect(-8, -18, 16, 3);
 
-    // Iconic glowing Emerald-Green pixel eyes!
     ctx.fillStyle = "#18c964";
     ctx.fillRect(-7, -13, 5, 4);
     ctx.fillRect(2, -13, 5, 4);
@@ -944,48 +1520,47 @@ class JungleRenderer {
     ctx.fillRect(-6, -12, 2, 2);
     ctx.fillRect(3, -12, 2, 2);
 
-    // Sculpted nose bridge
     ctx.fillStyle = "#c98510";
     ctx.fillRect(-2, -11, 4, 5);
 
     ctx.restore();
   }
 
-  _drawTotem(ctx, totem, time) {
+  _drawTotem(ctx, totem, mapId, time) {
     const bob = Math.sin(time * 3.8 + totem.phase) * 7;
     const tilt = Math.sin(time * 2.4 + totem.phase) * 0.1;
 
     ctx.save();
     ctx.translate(totem.x, totem.y + bob);
 
-    // Radiant golden-emerald halo (fast concentric circles)
     const pulse = 1 + Math.sin(time * 6 + totem.phase) * 0.08;
-    ctx.fillStyle = "rgba(255, 224, 92, 0.18)";
+    const haloA = mapId === "ice" || mapId === "swamp" ? "rgba(92, 238, 255, 0.2)" : "rgba(255, 224, 92, 0.18)";
+    const haloB = mapId === "desert" ? "rgba(41, 242, 228, 0.22)" : "rgba(62, 245, 138, 0.2)";
+    ctx.fillStyle = haloA;
     ctx.beginPath();
     ctx.arc(0, 0, 36 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "rgba(62, 245, 138, 0.2)";
+    ctx.fillStyle = haloB;
     ctx.beginPath();
     ctx.arc(0, 0, 24 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    // Orbiting enchanted emerald & gold pixel sparkles
     for (let i = 0; i < 4; i++) {
       const a = time * 2.6 + (i * Math.PI) / 2;
       const sx = Math.cos(a) * 28;
       const sy = Math.sin(a) * 24;
-      ctx.fillStyle = i % 2 === 0 ? "#6effa8" : "#fff08a";
+      ctx.fillStyle = i % 2 === 0 ? "#8cf5ff" : "#fff08a";
       ctx.fillRect(sx - 2.5, sy - 2.5, 5, 5);
     }
 
     ctx.rotate(tilt);
-    this._drawTotemGlyph(ctx, 1.05);
+    this._drawTotemGlyph(ctx, 1.05, mapId);
     ctx.restore();
   }
 
-  _drawTotemPopAnimation(ctx, W, H, banner, time) {
-    const progress = 1 - Math.max(0, banner.timer) / banner.duration; // 0 -> 1
+  _drawTotemPopAnimation(ctx, W, H, banner, mapId, time) {
+    const progress = 1 - Math.max(0, banner.timer) / banner.duration;
     const popScale = progress < 0.18
       ? lerp(0.3, 1.7, progress / 0.18)
       : progress < 0.32
@@ -1000,21 +1575,18 @@ class JungleRenderer {
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // Golden-emerald burst ring
     ctx.strokeStyle = "rgba(110, 255, 168, 0.7)";
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(cx, cy - 26, 26 + progress * 65, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Popped-up Minecraft-style Totem emblem!
     ctx.save();
     ctx.translate(cx, cy - 26);
     ctx.rotate(spin);
-    this._drawTotemGlyph(ctx, popScale);
+    this._drawTotemGlyph(ctx, popScale, mapId);
     ctx.restore();
 
-    // Power-up name banner
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = '900 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -1265,6 +1837,199 @@ class JungleRenderer {
     ctx.restore();
   }
 
+  _drawBiomeEnemy(ctx, enemy, monkey, mapId, time) {
+    if (mapId === "ice") {
+      this._drawSnowGolem(ctx, enemy, time);
+      return;
+    }
+    if (mapId === "desert") {
+      this._drawScarabBeetle(ctx, enemy, time);
+      return;
+    }
+    if (mapId === "swamp") {
+      this._drawSwampBug(ctx, enemy, time);
+      return;
+    }
+    this._drawEvilFrog(ctx, enemy, monkey, time);
+  }
+
+  _drawSnowGolem(ctx, g, time) {
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    ctx.rotate(Math.sin(time * 5 + g.phase) * 0.08);
+
+    ctx.fillStyle = g.charging > 0.3 ? "rgba(110, 245, 255, 0.28)" : "rgba(160, 232, 255, 0.16)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 27, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#5c3b1e";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-12, 0);
+    ctx.lineTo(-22, -6);
+    ctx.moveTo(12, 0);
+    ctx.lineTo(22, -5);
+    ctx.stroke();
+
+    ctx.fillStyle = "#e8f8ff";
+    ctx.strokeStyle = "#4d89b3";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 8, 13.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#1b2833";
+    ctx.beginPath();
+    ctx.arc(-4, 5, 1.8, 0, Math.PI * 2);
+    ctx.arc(-4, 11, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#f5fcff";
+    ctx.beginPath();
+    ctx.arc(0, -10, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#172530";
+    ctx.beginPath();
+    ctx.arc(-5, -11, 2.2, 0, Math.PI * 2);
+    ctx.arc(2, -11, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#172530";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-8, -15);
+    ctx.lineTo(-2, -13);
+    ctx.moveTo(5, -15);
+    ctx.lineTo(0, -13);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ff7c24";
+    ctx.beginPath();
+    ctx.moveTo(-3, -8);
+    ctx.lineTo(-14, -6);
+    ctx.lineTo(-3, -4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#22a8e6";
+    ctx.fillRect(-10, -2, 20, 4);
+
+    ctx.restore();
+  }
+
+  _drawScarabBeetle(ctx, s, time) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+
+    const wingFlap = Math.sin(time * 32 + s.phase) * 0.55;
+    ctx.save();
+    ctx.translate(2, -10);
+    ctx.rotate(-0.5 + wingFlap);
+    ctx.fillStyle = "rgba(255, 224, 118, 0.72)";
+    ctx.strokeStyle = "#8a5608";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(8, -6, 13, 5.5, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = s.kind === "spitter" ? "#45206b" : "#262336";
+    ctx.strokeStyle = "#f2b824";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(2, 2, 17, 12.5, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ffd65c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-10, 0);
+    ctx.lineTo(16, 4);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ffd65c";
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-14, -2);
+    ctx.quadraticCurveTo(-24, -8, -21, 0);
+    ctx.moveTo(-14, 5);
+    ctx.quadraticCurveTo(-24, 11, -21, 4);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ff2e44";
+    ctx.beginPath();
+    ctx.arc(-11, -3, 3.2, 0, Math.PI * 2);
+    ctx.arc(-8, 3, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffe088";
+    ctx.beginPath();
+    ctx.arc(-12, -4, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  _drawSwampBug(ctx, b, time) {
+    ctx.save();
+    ctx.translate(b.x, b.y);
+
+    const buzz = Math.sin(time * 38 + b.phase) * 0.6;
+    ctx.save();
+    ctx.translate(0, -8);
+    ctx.rotate(-0.4 + buzz);
+    ctx.fillStyle = "rgba(176, 255, 110, 0.58)";
+    ctx.strokeStyle = "#2d5918";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(6, -7, 15, 5, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = b.kind === "spitter" ? "#4e7a1e" : "#2e4d1c";
+    ctx.strokeStyle = "#111f0a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(8, 3, 12, 8.5, 0.12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#c2ff42";
+    ctx.fillRect(4, -2, 4, 10);
+    ctx.fillRect(11, -1, 3.5, 9);
+
+    ctx.fillStyle = "#243d16";
+    ctx.beginPath();
+    ctx.arc(-8, 1, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ff5c2b";
+    ctx.beginPath();
+    ctx.arc(-12, -2, 4.5, 0, Math.PI * 2);
+    ctx.arc(-8, -4, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff2a8";
+    ctx.beginPath();
+    ctx.arc(-13, -3.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#94d946";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-12, -7);
+    ctx.quadraticCurveTo(-18, -16, -23, -12);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   _drawEvilFrog(ctx, frog, monkey, time) {
     ctx.save();
 
@@ -1400,10 +2165,42 @@ class JungleRenderer {
     ctx.restore();
   }
 
-  _drawVenomOrb(ctx, orb, time) {
+  _drawVenomOrb(ctx, orb, mapId, time) {
     ctx.save();
     ctx.translate(orb.x, orb.y);
     const pulse = 1 + Math.sin(time * 18) * 0.14;
+
+    if (mapId === "ice") {
+      ctx.fillStyle = "rgba(130, 232, 255, 0.28)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 14 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#f2fbff";
+      ctx.strokeStyle = "#48a2d6";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (mapId === "desert") {
+      ctx.fillStyle = "rgba(255, 168, 48, 0.3)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 15 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffd65c";
+      ctx.strokeStyle = "#b84512";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
 
     ctx.fillStyle = "rgba(180, 48, 255, 0.28)";
     ctx.beginPath();
@@ -1441,6 +2238,47 @@ class JungleRenderer {
       ctx.beginPath();
       ctx.ellipse(6, 0, 7, 3.6, 0, 0, Math.PI * 2);
       ctx.fill();
+    } else if (style === "cryo") {
+      ctx.strokeStyle = "#74ebff";
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-28, 0);
+      ctx.lineTo(12, 0);
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(2, -4.5);
+      ctx.lineTo(2, 4.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === "sunstaff") {
+      ctx.strokeStyle = "#ffd647";
+      ctx.lineWidth = 7.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-42, 0);
+      ctx.lineTo(12, 0);
+      ctx.stroke();
+      ctx.strokeStyle = "#fffbe0";
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-30, 0);
+      ctx.lineTo(14, 0);
+      ctx.stroke();
+    } else if (style === "bogspitter") {
+      ctx.fillStyle = "rgba(155, 255, 64, 0.34)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#a8ff3b";
+      ctx.strokeStyle = "#295912";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 8, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     } else if (style === "railgun") {
       // Piercing hyper-velocity cyan-white laser lance!
       ctx.strokeStyle = "rgba(110, 248, 255, 0.85)";
@@ -2187,6 +3025,35 @@ class JungleRenderer {
       ctx.beginPath();
       ctx.arc(1, 5.5, 3.6, 0, Math.PI * 2);
       ctx.fill();
+    } else if (style === "glacier") {
+      ctx.fillStyle = "#9ef0ff";
+      ctx.strokeStyle = "#1b6a99";
+      ctx.lineWidth = 1.7;
+      this._roundRect(ctx, -10, -1, 18, 13, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-3, 2, 6, 6);
+    } else if (style === "scarabaegis") {
+      ctx.fillStyle = "#e6a819";
+      ctx.strokeStyle = "#6e4204";
+      ctx.lineWidth = 1.7;
+      this._roundRect(ctx, -10, -1, 18, 13, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#29f2e4";
+      ctx.beginPath();
+      ctx.arc(1, 5.5, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === "swampscale") {
+      ctx.fillStyle = "#2b6928";
+      ctx.strokeStyle = "#0c260b";
+      ctx.lineWidth = 1.7;
+      this._roundRect(ctx, -10, -1, 19, 13, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#9eff4d";
+      ctx.fillRect(-5, 3, 10, 4);
     } else if (style === "titan") {
       // Radiant golden warplate + diamond core
       ctx.fillStyle = "#f2b824";
@@ -2239,6 +3106,45 @@ class JungleRenderer {
       ctx.stroke();
       ctx.fillStyle = "#74f7ff";
       ctx.fillRect(0, -24, 9, 3);
+    } else if (style === "glacier") {
+      ctx.fillStyle = "#9ef0ff";
+      ctx.strokeStyle = "#1b6a99";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-4, -18);
+      ctx.lineTo(0, -27);
+      ctx.lineTo(5, -20);
+      ctx.lineTo(9, -27);
+      ctx.lineTo(13, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (style === "scarabaegis") {
+      ctx.fillStyle = "#ffd647";
+      ctx.strokeStyle = "#784903";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(5, -23, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#29f2e4";
+      ctx.fillRect(-2, -19, 14, 3);
+    } else if (style === "swampscale") {
+      ctx.fillStyle = "#2b6928";
+      ctx.strokeStyle = "#0c260b";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(4, -12, 11.5, Math.PI * 1.05, Math.PI * 1.98);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#b8ff59";
+      ctx.beginPath();
+      ctx.moveTo(2, -23);
+      ctx.lineTo(6, -29);
+      ctx.lineTo(9, -22);
+      ctx.closePath();
+      ctx.fill();
     } else if (style === "titan") {
       // Legendary horned golden battle crown!
       ctx.fillStyle = "#ffd647";
@@ -2267,6 +3173,46 @@ class JungleRenderer {
     // Handle
     ctx.fillStyle = "#4d2b14";
     ctx.fillRect(6, 0, 5, 8);
+
+    if (style === "cryo") {
+      ctx.fillStyle = "#5cc4eb";
+      ctx.strokeStyle = "#144f75";
+      ctx.lineWidth = 1.6;
+      this._roundRect(ctx, 3, -6, 23, 7.5, 2.8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#dff9ff";
+      ctx.fillRect(8, -4, 15, 3);
+      return 26;
+    }
+
+    if (style === "sunstaff") {
+      ctx.fillStyle = "#f2b824";
+      ctx.strokeStyle = "#6e4204";
+      ctx.lineWidth = 1.6;
+      this._roundRect(ctx, 2, -5, 24, 6, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#29f2e4";
+      ctx.beginPath();
+      ctx.arc(26, -2, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      return 30;
+    }
+
+    if (style === "bogspitter") {
+      ctx.fillStyle = "#316927";
+      ctx.strokeStyle = "#10290c";
+      ctx.lineWidth = 1.6;
+      this._roundRect(ctx, 2, -7, 22, 9.5, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#b5ff4d";
+      ctx.beginPath();
+      ctx.arc(16, -2.5, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      return 25;
+    }
 
     if (style === "smg") {
       // Twin Coconut SMG (dual rapid barrels!)
@@ -2418,48 +3364,56 @@ class JungleRenderer {
     ctx.restore();
   }
 
-  _drawGround(ctx, cameraX, W, H, biome) {
+  _drawGround(ctx, cameraX, W, H, biome, mapId) {
     const gy = this.groundY;
     const gh = H - gy;
 
-    // Rich dark jungle soil (fast layered bands, zero per-frame gradients!)
-    ctx.fillStyle = "#352012";
+    ctx.fillStyle = biome.groundSoilA || "#352012";
     ctx.fillRect(cameraX - 40, gy, W + 80, gh + 20);
-    ctx.fillStyle = "#21130a";
+    ctx.fillStyle = biome.groundSoilB || "#21130a";
     ctx.fillRect(cameraX - 40, gy + 24, W + 80, gh);
 
-    // Lush mossy turf band
-    ctx.fillStyle = "#2b7e40";
+    ctx.fillStyle = biome.groundMid || "#2b7e40";
     ctx.fillRect(cameraX - 40, gy, W + 80, 14);
-    ctx.fillStyle = "#52c25d";
+    ctx.fillStyle = biome.groundTop || "#52c25d";
     ctx.fillRect(cameraX - 40, gy, W + 80, 5);
 
-    // Scrolling grass blades & small jungle ferns
     const step = 34;
     const startIdx = Math.floor((cameraX - 60) / step);
     const endIdx = Math.ceil((cameraX + W + 60) / step);
 
-    for (let i = startIdx; i <= endIdx; i++) {
-      const gx = i * step;
-      const seed = Math.abs(Math.sin(i * 19.3) * 1234.5) % 1;
-      const h = 7 + seed * 9;
-
-      ctx.fillStyle = i % 2 === 0 ? "#48b856" : "#2f8f44";
+    // Batch all grass blades into just 2 GPU fill calls (down from ~45 calls/frame!)
+    for (let parity = 0; parity < 2; parity++) {
+      ctx.fillStyle = parity === 0 ? (biome.grassA || "#48b856") : (biome.grassB || "#2f8f44");
       ctx.beginPath();
-      ctx.moveTo(gx, gy + 3);
-      ctx.lineTo(gx + 5, gy - h);
-      ctx.lineTo(gx + 11, gy + 3);
-      ctx.closePath();
-      ctx.fill();
-
-      // Occasional glowing mushroom or pebble
-      if (i % 5 === 0) {
-        ctx.fillStyle = biome.starAlpha > 0.4 ? "#74ffe0" : "#ffd261";
-        ctx.beginPath();
-        ctx.arc(gx + 18, gy + 2, 3.2, Math.PI, 0);
-        ctx.fill();
+      for (let i = startIdx; i <= endIdx; i++) {
+        if ((i & 1) !== parity) continue;
+        const gx = i * step;
+        const seed = Math.abs(Math.sin(i * 19.3) * 1234.5) % 1;
+        const h = 7 + seed * 9;
+        if (mapId === "desert") {
+          ctx.moveTo(gx + 26, gy + 4);
+          ctx.arc(gx + 14, gy + 4, 12, Math.PI, 0);
+        } else {
+          ctx.moveTo(gx, gy + 3);
+          ctx.lineTo(gx + 5, gy - h);
+          ctx.lineTo(gx + 11, gy + 3);
+          ctx.closePath();
+        }
       }
+      ctx.fill();
     }
+
+    // Batch decorative floor pebbles/mushrooms into 1 fill call
+    ctx.fillStyle = mapId === "ice" ? "#ffffff" : mapId === "swamp" ? "#b8ff4d" : "#ffd261";
+    ctx.beginPath();
+    for (let i = startIdx; i <= endIdx; i++) {
+      if (i % 5 !== 0) continue;
+      const gx = i * step;
+      ctx.moveTo(gx + 21.2, gy + 2);
+      ctx.arc(gx + 18, gy + 2, 3.2, Math.PI, 0);
+    }
+    ctx.fill();
   }
 
   _roundRect(ctx, x, y, w, h, r) {

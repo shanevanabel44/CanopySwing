@@ -4,21 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Canopy Swing — Flying Monkey</title>
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=12" />
 </head>
-<body>
+<body data-biome="jungle">
   <div id="game-shell">
     <canvas id="game-canvas" aria-label="Canopy Swing game canvas"></canvas>
 
     <!-- Top HUD -->
     <div id="hud" class="hud">
       <div class="hud-left">
-        <div class="stat-pill coin-pill" title="Jungle Coins">
-          <span class="pill-icon">🪙</span>
+        <div class="stat-pill coin-pill" title="Biome Currency (Buy Skins, Guns, Armor &amp; Maps)">
+          <span id="currency-icon-hud" class="pill-icon">🍌</span>
           <span id="coin-count">0</span>
         </div>
-        <div class="stat-pill" title="Evil Frogs blasted">
-          <span class="pill-icon">🐸</span>
+        <div class="stat-pill xp-pill" title="Total XP (Unlock New Maps)">
+          <span class="pill-label xp-label">XP</span>
+          <span id="xp-count">0</span>
+        </div>
+        <div class="stat-pill" title="Enemies defeated">
+          <span id="enemy-icon-hud" class="pill-icon">🐸</span>
           <span id="frog-count">0</span>
         </div>
         <div class="stat-pill best-pill" title="Best Score">
@@ -63,6 +67,10 @@
         <span class="touch-btn-label" id="touch-swing-label">HOLD SWING</span>
       </button>
       <div class="touch-right-cluster">
+        <button id="touch-slice" class="touch-btn touch-slice" aria-label="Swipe Machete">
+          <span class="touch-btn-icon">🔪</span>
+          <span class="touch-btn-label">SLICE</span>
+        </button>
         <button id="touch-boost" class="touch-btn touch-boost" aria-label="Speed Boost">
           <span class="touch-btn-icon">⚡</span>
           <span class="touch-btn-label">BOOST</span>
@@ -82,6 +90,9 @@
       <span id="shoot-keycap" class="keycap">CLICK / F</span>
       <span>Shoot</span>
       <span class="pill-sep">·</span>
+      <span id="slice-keycap" class="keycap">C</span>
+      <span>Machete</span>
+      <span class="pill-sep">·</span>
       <span id="boost-keycap" class="keycap">SHIFT</span>
       <span>Boost</span>
     </div>
@@ -92,9 +103,9 @@
     <!-- Title / Ready Overlay -->
     <div id="start-overlay" class="overlay">
       <div class="card start-card">
-        <div class="badge-tag">JUNGLE ARCADE</div>
+        <div id="start-biome-tag" class="badge-tag">🌴 EMERALD JUNGLE</div>
         <h1 class="game-title">Canopy <span>Swing</span></h1>
-        <p class="subtitle">Swing through the treetops, blast evil tree frogs, and hit turbo speed boosts!</p>
+        <p id="start-subtitle" class="subtitle">Swing across 4 unlockable biomes, earn XP, collect currency, and slice through hazards!</p>
 
         <div class="how-to-play">
           <div class="instruction-row">
@@ -102,12 +113,12 @@
             <span>Swing on vines — or fly Jetpack Ship after a Flight Ring!</span>
           </div>
           <div class="instruction-row">
-            <span class="keycap large outline">CLICK / F</span>
-            <span>Blast evil tree frogs into flying ragdolls</span>
+            <span class="keycap large outline">CLICK / F · C</span>
+            <span>Shoot enemies &amp; press <strong>C</strong> to swipe your Machete!</span>
           </div>
           <div class="instruction-row">
             <span class="keycap large boost-cap">SHIFT</span>
-            <span>Turbo Boost · Crash in Flight Mode to eject back to vines!</span>
+            <span>Turbo Boost · Collect currency &amp; XP to unlock new Maps!</span>
           </div>
         </div>
 
@@ -115,11 +126,16 @@
           <button id="btn-start" class="primary-btn">
             <span>Hold SPACE or Click to Swing</span>
           </button>
-          <button id="btn-shop-start" class="secondary-btn shop-open-btn">
-            <span>🛍️ Jungle Store · Skins, Guns &amp; Armor</span>
-          </button>
+          <div class="dual-btn-row">
+            <button id="btn-maps-start" class="secondary-btn map-open-btn">
+              <span>🗺️ Map Discovery</span>
+            </button>
+            <button id="btn-shop-start" class="secondary-btn shop-open-btn">
+              <span>🛍️ Store</span>
+            </button>
+          </div>
         </div>
-        <p class="micro-hint">Earn 🪙 Coins from trees &amp; evil frogs to upgrade your monkey! · <strong>M</strong> mute</p>
+        <p class="micro-hint">Earn <strong>XP</strong> from trees &amp; enemies · Collect biome currency to buy gear &amp; maps</p>
       </div>
     </div>
 
@@ -157,35 +173,42 @@
             <span class="score-box-label">BEST</span>
             <span id="final-best" class="score-box-value">0</span>
           </div>
-          <div class="score-box">
-            <span class="score-box-label">FROGS</span>
-            <span id="final-frogs" class="score-box-value">0</span>
+          <div class="score-box xp-box">
+            <span class="score-box-label">✨ XP</span>
+            <span id="final-xp" class="score-box-value">+0</span>
           </div>
           <div class="score-box coin-box">
-            <span class="score-box-label">🪙 EARNED</span>
+            <span id="final-currency-label" class="score-box-label">🍌 EARNED</span>
             <span id="final-coins" class="score-box-value">+0</span>
           </div>
         </div>
 
         <div class="btn-row">
           <button id="btn-retry" class="primary-btn">Swing Again</button>
-          <button id="btn-shop-gameover" class="secondary-btn shop-open-btn">🛍️ Open Jungle Store</button>
+          <div class="dual-btn-row">
+            <button id="btn-maps-gameover" class="secondary-btn map-open-btn">🗺️ Maps</button>
+            <button id="btn-shop-gameover" class="secondary-btn shop-open-btn">🛍️ Store</button>
+          </div>
         </div>
         <p class="micro-hint">Press <strong>SPACE</strong> or <strong>R</strong> to play again</p>
       </div>
     </div>
 
-    <!-- In-Game Jungle Store Modal -->
+    <!-- In-Game Biome Store & Map Discovery Modal -->
     <div id="shop-overlay" class="overlay hidden">
       <div class="card shop-card">
         <div class="shop-header">
           <div>
-            <div class="badge-tag">JUNGLE ARMORY</div>
-            <h2 class="shop-title">Monkey Store</h2>
+            <div id="shop-biome-badge" class="badge-tag">🌴 EMERALD JUNGLE</div>
+            <h2 id="shop-title" class="shop-title">Jungle Outpost</h2>
           </div>
           <div class="shop-header-right">
+            <div class="stat-pill xp-pill">
+              <span class="pill-label xp-label">XP</span>
+              <span id="shop-xp-balance">0</span>
+            </div>
             <div class="stat-pill coin-pill">
-              <span>🪙</span>
+              <span id="shop-currency-icon">🍌</span>
               <span id="shop-coin-balance">0</span>
             </div>
             <button id="btn-shop-close" class="icon-btn" aria-label="Close Store">✕</button>
@@ -198,8 +221,9 @@
           <div class="loadout-stat"><span>🛡️ Shields</span><strong id="stat-shields">0</strong></div>
         </div>
 
-        <div class="shop-tabs" role="tablist">
-          <button class="shop-tab active" data-tab="skins">🐒 Skins</button>
+        <div class="shop-tabs shop-tabs-4" role="tablist">
+          <button class="shop-tab active" data-tab="maps">🗺️ Maps</button>
+          <button class="shop-tab" data-tab="skins">🐒 Skins</button>
           <button class="shop-tab" data-tab="guns">🔫 Guns</button>
           <button class="shop-tab" data-tab="armors">🛡️ Armor</button>
         </div>
@@ -209,9 +233,9 @@
     </div>
   </div>
 
-  <script src="audio.js?v=9"></script>
-  <script src="shop.js?v=9"></script>
-  <script src="renderer.js?v=9"></script>
-  <script src="game.js?v=9"></script>
+  <script src="audio.js?v=12"></script>
+  <script src="shop.js?v=12"></script>
+  <script src="renderer.js?v=12"></script>
+  <script src="game.js?v=12"></script>
 </body>
 </html>

@@ -1,13 +1,60 @@
+/* Biome-Matched Game-Styled Store & HUD Themes */
 :root {
   --bg-deep: #0b241c;
-  --card-bg: rgba(13, 35, 27, 0.82);
-  --card-border: rgba(173, 232, 160, 0.28);
+  --card-bg: linear-gradient(180deg, #173e2b 0%, #0d261b 100%);
+  --card-panel: rgba(7, 22, 16, 0.72);
+  --card-frame: #4f8c4a;
+  --card-frame-dark: #1d4022;
+  --card-border: rgba(173, 232, 160, 0.36);
+  --pill-bg: rgba(9, 28, 21, 0.88);
   --accent-gold: #ffd15c;
-  --accent-gold-dark: #e0961f;
+  --accent-gold-dark: #b8730d;
   --accent-leaf: #6be081;
   --text-light: #f6fff4;
   --text-muted: #b7d9c2;
-  --shadow-strong: 0 22px 55px rgba(4, 18, 13, 0.6);
+  --shadow-strong: 0 24px 60px rgba(4, 18, 13, 0.72);
+}
+
+body[data-biome="ice"] {
+  --card-bg: linear-gradient(180deg, #173e69 0%, #0b203a 100%);
+  --card-panel: rgba(7, 20, 40, 0.74);
+  --card-frame: #5bc2eb;
+  --card-frame-dark: #1a4b73;
+  --card-border: rgba(132, 224, 255, 0.44);
+  --pill-bg: rgba(10, 28, 52, 0.88);
+  --accent-gold: #80ebff;
+  --accent-gold-dark: #1e7ea3;
+  --accent-leaf: #b0f7ff;
+  --text-light: #f2fbff;
+  --text-muted: #b3daf0;
+}
+
+body[data-biome="desert"] {
+  --card-bg: linear-gradient(180deg, #5c2e14 0%, #2e1508 100%);
+  --card-panel: rgba(30, 14, 6, 0.74);
+  --card-frame: #e39b3b;
+  --card-frame-dark: #6b3b0f;
+  --card-border: rgba(255, 206, 118, 0.44);
+  --pill-bg: rgba(44, 22, 10, 0.88);
+  --accent-gold: #ffd266;
+  --accent-gold-dark: #a6620c;
+  --accent-leaf: #42e8dc;
+  --text-light: #fff9ed;
+  --text-muted: #e8caa0;
+}
+
+body[data-biome="swamp"] {
+  --card-bg: linear-gradient(180deg, #213d22 0%, #0f1f11 100%);
+  --card-panel: rgba(8, 18, 10, 0.78);
+  --card-frame: #6ca33b;
+  --card-frame-dark: #254016;
+  --card-border: rgba(146, 224, 92, 0.42);
+  --pill-bg: rgba(12, 24, 14, 0.9);
+  --accent-gold: #d2ff59;
+  --accent-gold-dark: #5f8c14;
+  --accent-leaf: #90eb59;
+  --text-light: #f4ffeb;
+  --text-muted: #b0cfa3;
 }
 
 * {
@@ -77,14 +124,38 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: rgba(9, 28, 21, 0.84);
-  border: 1px solid rgba(182, 238, 174, 0.28);
+  background: var(--pill-bg);
+  border: 1px solid var(--card-border);
   border-radius: 999px;
   padding: 7px 14px;
   font-weight: 700;
   font-size: 15px;
   color: var(--text-light);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+.xp-pill {
+  border-color: rgba(168, 130, 255, 0.55);
+  color: #e4d4ff;
+}
+
+.xp-label {
+  color: #c299ff;
+}
+
+.xp-box .score-box-value {
+  color: #cfa8ff;
+}
+
+.dual-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.map-open-btn {
+  border-color: rgba(114, 240, 255, 0.45);
+  color: #9ef7ff;
 }
 
 .pill-label {
@@ -346,118 +417,195 @@ body {
 }
 
 .shop-card {
-  width: min(560px, 95vw);
-  max-height: 88vh;
+  width: min(700px, 96vw);
+  max-height: 91vh;
   display: flex;
   flex-direction: column;
-  padding: 22px 22px 18px;
+  padding: 26px 26px 22px;
   text-align: left;
+  border-width: 3.5px;
+  border-color: var(--card-frame);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.28),
+    0 8px 0 var(--card-frame-dark),
+    var(--shadow-strong);
 }
 
 .shop-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--card-border);
 }
 
 .shop-title {
-  font-size: 26px;
+  font-size: clamp(26px, 4vw, 34px);
   font-weight: 900;
-  line-height: 1.1;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
 }
 
 .shop-header-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .shop-loadout-bar {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
 .loadout-stat {
-  background: rgba(4, 18, 13, 0.55);
-  border: 1px solid rgba(173, 232, 160, 0.2);
-  border-radius: 12px;
-  padding: 8px 10px;
+  background: var(--card-panel);
+  border: 2px solid var(--card-border);
+  border-radius: 14px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--text-muted);
 }
 
 .loadout-stat strong {
-  color: #74f7ff;
-  font-size: 13px;
+  color: var(--accent-gold);
+  font-size: 15px;
+  font-weight: 900;
 }
 
 .shop-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.shop-tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.map-card-xp-bar {
+  margin-top: 7px;
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.map-card-xp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #9f6bff, #74f7ff);
+}
+
+.map-step-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--accent-gold);
+  margin-left: 7px;
+  vertical-align: middle;
+}
+
+.biome-chip {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--accent-leaf);
+  margin-left: 6px;
+  text-transform: uppercase;
 }
 
 .shop-tab {
-  padding: 10px 8px;
-  border-radius: 12px;
-  border: 1px solid rgba(173, 232, 160, 0.24);
-  background: rgba(255, 255, 255, 0.06);
+  padding: 12px 10px;
+  border-radius: 14px;
+  border: 2px solid var(--card-border);
+  background: var(--card-panel);
   color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 900;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+  transition: transform 0.08s ease, background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.shop-tab:hover {
+  color: var(--text-light);
+  transform: translateY(-1px);
 }
 
 .shop-tab.active {
-  background: linear-gradient(180deg, rgba(255, 224, 114, 0.24), rgba(241, 168, 41, 0.16));
-  border-color: rgba(255, 214, 92, 0.72);
-  color: #fff6c2;
+  background: linear-gradient(180deg, rgba(255, 224, 114, 0.28), rgba(241, 168, 41, 0.16));
+  border-color: var(--accent-gold);
+  color: #ffffff;
+  box-shadow: 0 4px 0 var(--accent-gold-dark);
 }
 
 .shop-items-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
   overflow-y: auto;
-  padding-right: 4px;
-  max-height: 48vh;
+  padding: 2px 6px 6px 2px;
+  max-height: 54vh;
+}
+
+.shop-items-list.maps-layout {
+  grid-template-columns: 1fr;
 }
 
 .shop-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: rgba(5, 20, 15, 0.62);
-  border: 1.5px solid rgba(173, 232, 160, 0.18);
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--card-panel);
+  border: 2px solid var(--card-border);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.32);
   transition: border-color 0.15s ease, transform 0.1s ease;
 }
 
+.shop-item:hover {
+  border-color: var(--accent-gold);
+}
+
 .shop-item.equipped {
-  border-color: rgba(109, 248, 255, 0.72);
-  background: rgba(14, 46, 44, 0.62);
+  border-color: var(--accent-gold);
+  background: linear-gradient(135deg, rgba(255, 220, 96, 0.14) 0%, var(--card-panel) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 4px 0 var(--accent-gold-dark);
 }
 
 .shop-item-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.08);
+  border: 2px solid var(--card-border);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 28px;
   flex-shrink: 0;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
 .shop-item-info {
@@ -466,31 +614,32 @@ body {
 }
 
 .shop-item-name {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 900;
   color: #ffffff;
-  margin-bottom: 2px;
+  margin-bottom: 3px;
 }
 
 .shop-item-desc {
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.35;
   color: var(--text-muted);
-  margin-bottom: 4px;
+  margin-bottom: 5px;
 }
 
 .shop-item-stats {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 800;
-  color: #79f7b5;
+  color: var(--accent-leaf);
   letter-spacing: 0.02em;
 }
 
 .shop-buy-btn {
   flex-shrink: 0;
-  min-width: 96px;
-  padding: 10px 12px;
+  min-width: 98px;
+  padding: 11px 13px;
   border: none;
-  border-radius: 12px;
+  border-radius: 13px;
   font-size: 13px;
   font-weight: 900;
   cursor: pointer;
@@ -500,27 +649,38 @@ body {
 .shop-buy-btn.buy {
   background: linear-gradient(180deg, #ffe072 0%, #f1a829 100%);
   color: #261602;
-  box-shadow: 0 3px 0 #a9690b;
+  box-shadow: 0 4px 0 #a9690b;
+}
+
+.shop-buy-btn.buy:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #a9690b;
 }
 
 .shop-buy-btn.buy:disabled {
   background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.42);
+  color: rgba(255, 255, 255, 0.44);
   box-shadow: none;
   cursor: not-allowed;
 }
 
 .shop-buy-btn.equip {
-  background: rgba(107, 224, 129, 0.22);
-  border: 1px solid rgba(107, 224, 129, 0.65);
-  color: #a6ffba;
+  background: linear-gradient(180deg, #74eb88 0%, #30a84c 100%);
+  color: #082610;
+  box-shadow: 0 4px 0 #176129;
 }
 
 .shop-buy-btn.equipped {
-  background: rgba(109, 248, 255, 0.2);
-  border: 1px solid rgba(109, 248, 255, 0.72);
-  color: #8bfaff;
+  background: rgba(109, 248, 255, 0.18);
+  border: 2px solid var(--accent-gold);
+  color: var(--accent-gold);
   cursor: default;
+}
+
+@media (max-width: 640px) {
+  .shop-items-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 520px) {
@@ -627,6 +787,26 @@ body {
   box-shadow: 0 1px 0 #8c230c;
 }
 
+.control-pill.slicing #slice-keycap {
+  background: linear-gradient(180deg, #b8ff75 0%, #37c754 100%);
+  color: #092610;
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #186b29;
+}
+
+.touch-slice {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  border-color: rgba(140, 255, 114, 0.72);
+}
+
+.touch-slice.active {
+  transform: scale(0.92);
+  background: rgba(88, 230, 102, 0.88);
+  color: #092610;
+}
+
 .pill-sep {
   opacity: 0.4;
 }
@@ -696,14 +876,15 @@ body {
 }
 
 .card {
-  width: min(440px, 92vw);
+  width: min(460px, 93vw);
   padding: 30px 28px 26px;
   border-radius: 26px;
   background: var(--card-bg);
-  border: 1.5px solid var(--card-border);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-strong);
+  border: 3px solid var(--card-frame);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    0 7px 0 var(--card-frame-dark),
+    var(--shadow-strong);
   text-align: center;
 }
 
