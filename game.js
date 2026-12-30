@@ -5,9 +5,10 @@
   const GROUND_Y = 588;
   const CEILING_Y = 28;
   const MONKEY_RADIUS = 16;
-  const FIXED_DT = 1 / 60;
-  const MAX_PARTICLES = 90;
-  const MAX_RAGDOLLS = 4;
+  const SUBSTEP_DT = 1 / 120;
+  const MAX_PARTICLES = 56;
+  const MAX_RAGDOLLS = 3;
+  const MAX_POPUPS = 6;
 
   const GRAVITY = 880;
   const BASE_SPEED_START = 172;
@@ -49,6 +50,7 @@
   const btnModesClose = document.getElementById("btn-modes-close");
   const btnHomePause = document.getElementById("btn-home-pause");
   const btnHomeGameover = document.getElementById("btn-home-gameover");
+  const endlessModeReqEl = document.getElementById("endless-mode-req");
   const modeOptionBtns = typeof document.querySelectorAll === "function"
     ? Array.from(document.querySelectorAll(".mode-option"))
     : [];
@@ -151,6 +153,7 @@
     shakeTime: 0,
     flashAlpha: 0,
     deathTimer: 0,
+    trailTimer: 0,
 
     inputHeld: false,
     waitingForRelease: false,
@@ -367,14 +370,33 @@
   };
 
   function updateGameModeUI() {
+    const endlessStatus = shop.canPlayEndless();
+    if (state.gameMode === "endless" && !endlessStatus.ok) {
+      state.gameMode = "classic";
+    }
     const meta = GAME_MODE_META[state.gameMode] || GAME_MODE_META.classic;
     if (startModeTag) startModeTag.textContent = meta.tag;
     if (btnStartLabel) btnStartLabel.textContent = meta.playLabel;
+    if (endlessModeReqEl) {
+      if (endlessStatus.ok) {
+        endlessModeReqEl.classList.add("hidden");
+        endlessModeReqEl.textContent = "";
+      } else {
+        endlessModeReqEl.classList.remove("hidden");
+        endlessModeReqEl.textContent = `🔒 Requires all 4 maps (${endlessStatus.unlockedCount}/${endlessStatus.totalMaps}) & ${endlessStatus.xpRequired.toLocaleString()} XP (${endlessStatus.xp.toLocaleString()}/${endlessStatus.xpRequired.toLocaleString()})`;
+      }
+    }
     modeOptionBtns.forEach((btn) => {
-      const isSelected = btn.dataset.gamemode === state.gameMode;
+      const gm = btn.dataset.gamemode;
+      const isLocked = gm === "endless" && !endlessStatus.ok;
+      const isSelected = !isLocked && gm === state.gameMode;
       btn.classList.toggle("active", isSelected);
+      btn.classList.toggle("locked", isLocked);
+      btn.disabled = isLocked;
       const badge = btn.querySelector(".mode-opt-badge");
-      if (badge) badge.textContent = isSelected ? "SELECTED" : "SELECT";
+      if (badge) {
+        badge.textContent = isLocked ? "🔒 LOCKED" : isSelected ? "SELECTED" : "SELECT";
+      }
     });
   }
 
@@ -486,6 +508,7 @@
     state.shakeTime = 0;
     state.flashAlpha = 0;
     state.deathTimer = 0;
+    state.trailTimer = 0;
     state.waitingForRelease = false;
     state.shootHeld = false;
     state.boostHeld = false;
@@ -739,36 +762,45 @@
     });
   }
 
+  function compactInPlace(arr, keepFn) {
+    let write = 0;
+    for (let i = 0; i < arr.length; i++) {
+      if (keepFn(arr[i])) {
+        arr[write++] = arr[i];
+      }
+    }
+    arr.length = write;
+  }
+
   function ensureWorldGenerated() {
     const horizon = state.cameraX + renderer.viewWidth + 750;
     while (state.nextTreeX < horizon) {
       spawnTreeSegment();
     }
 
-    // Prune far-behind entities
+    // Prune far-behind entities in-place (zero array allocations / GC spikes!)
     const cullX = state.cameraX - 420;
     if (state.trees.length > 16) {
-      state.trees = state.trees.filter((t) => t.x + t.width > cullX);
+      compactInPlace(state.trees, (t) => t.x + t.width > cullX);
     }
     if (state.anchors.length > 32) {
-      state.anchors = state.anchors.filter(
-        (a) => a.x > cullX || (state.vine.active && state.vine.anchor && state.vine.anchor.id === a.id)
-      );
+      const activeAnchorId = state.vine.active && state.vine.anchor ? state.vine.anchor.id : -1;
+      compactInPlace(state.anchors, (a) => a.x > cullX || a.id === activeAnchorId);
     }
     if (state.bananas.length > 20) {
-      state.bananas = state.bananas.filter((b) => b.x > cullX && !b.collected);
+      compactInPlace(state.bananas, (b) => b.x > cullX && !b.collected);
     }
     if (state.frogs.length > 28) {
-      state.frogs = state.frogs.filter((f) => f.x > cullX && f.alive);
+      compactInPlace(state.frogs, (f) => f.x > cullX && f.alive);
     }
     if (state.speedRings.length > 12) {
-      state.speedRings = state.speedRings.filter((r) => r.x > cullX);
+      compactInPlace(state.speedRings, (r) => r.x > cullX);
     }
     if (state.totems.length > 6) {
-      state.totems = state.totems.filter((t) => t.x > cullX && !t.collected);
+      compactInPlace(state.totems, (t) => t.x > cullX && !t.collected);
     }
     if (state.swampVines.length > 14) {
-      state.swampVines = state.swampVines.filter((v) => v.x > cullX);
+      compactInPlace(state.swampVines, (v) => v.x > cullX);
     }
   }
 
@@ -1523,7 +1555,7 @@
   function spawnFrogRagdoll(frog, hitVx, hitVy) {
     const x = frog.x;
     const y = frog.y;
-    const dt = FIXED_DT;
+    const dt = SUBSTEP_DT;
 
     // Create a Verlet particle node with velocity (vx, vy)
     const makeNode = (nx, ny, vx, vy) => ({
@@ -1567,6 +1599,7 @@
       constraints,
       life: 3.2,
       bounceCooldown: 0,
+      lastDt: dt,
     });
     if (state.ragdolls.length > MAX_RAGDOLLS) {
       state.ragdolls.shift();
@@ -1576,7 +1609,7 @@
   function updateRagdolls(dt) {
     if (state.ragdolls.length === 0) return;
     const ragGravity = 980;
-    const drag = 0.992;
+    const drag = Math.pow(0.992, dt * 60);
     const cullX = state.cameraX - 420;
     const dt2 = ragGravity * dt * dt;
 
@@ -1590,12 +1623,14 @@
         continue;
       }
 
+      const dtRatio = rag.lastDt > 0 ? Math.min(1.6, Math.max(0.5, dt / rag.lastDt)) : 1;
+      rag.lastDt = dt;
       const nodes = rag.nodeList;
-      // 1. Verlet integration
+      // 1. Time-corrected Verlet integration (identical feel at 60Hz, 90Hz, 120Hz, 144Hz!)
       for (let k = 0; k < nodes.length; k++) {
         const n = nodes[k];
-        const vx = (n.x - n.oldX) * drag;
-        const vy = (n.y - n.oldY) * drag;
+        const vx = (n.x - n.oldX) * dtRatio * drag;
+        const vy = (n.y - n.oldY) * dtRatio * drag;
         n.oldX = n.x;
         n.oldY = n.y;
         n.x += vx;
@@ -2008,6 +2043,18 @@
   }
 
   function addPopup(x, y, text, color = "#ffe675", size = 22) {
+    if (state.popups.length >= MAX_POPUPS) {
+      const oldest = state.popups.shift();
+      oldest.x = x;
+      oldest.y = y;
+      oldest.text = text;
+      oldest.color = color;
+      oldest.size = size;
+      oldest.life = 0.78;
+      oldest.maxLife = 0.78;
+      state.popups.push(oldest);
+      return;
+    }
     state.popups.push({
       x,
       y,
@@ -2490,10 +2537,18 @@
       if (m.vy < 0) m.vy = 0;
     }
 
-    // Update speed/glide ribbon trail
-    if (state.time % 0.018 < dt) {
-      m.trail.push({ x: m.x - 10, y: m.y });
-      if (m.trail.length > 14) m.trail.shift();
+    // Update speed/glide ribbon trail evenly (zero timer-beat gaps, zero allocations once full!)
+    state.trailTimer += dt;
+    if (state.trailTimer >= 0.016) {
+      state.trailTimer -= 0.016;
+      if (m.trail.length >= 14) {
+        const pt = m.trail.shift();
+        pt.x = m.x - 10;
+        pt.y = m.y;
+        m.trail.push(pt);
+      } else {
+        m.trail.push({ x: m.x - 10, y: m.y });
+      }
     }
 
     // Smooth camera anchor (keeps monkey at ~27% from left edge so upcoming trees are crystal clear)
@@ -2886,13 +2941,14 @@
 
   function updateParticlesAndPopups(dt) {
     if (state.particles.length > MAX_PARTICLES) {
-      state.particles.splice(0, state.particles.length - MAX_PARTICLES);
+      state.particles.length = MAX_PARTICLES;
     }
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.life -= dt;
       if (p.life <= 0) {
-        state.particles.splice(i, 1);
+        const last = state.particles.pop();
+        if (i < state.particles.length) state.particles[i] = last;
         continue;
       }
       if (p.kind !== "ring") {
@@ -2908,7 +2964,8 @@
       pop.life -= dt;
       pop.y -= 42 * dt;
       if (pop.life <= 0) {
-        state.popups.splice(i, 1);
+        const last = state.popups.pop();
+        if (i < state.popups.length) state.popups[i] = last;
       }
     }
   }
@@ -3195,6 +3252,10 @@
       e.stopPropagation();
       const picked = btn.dataset.gamemode;
       if (!picked || !GAME_MODE_META[picked]) return;
+      if (picked === "endless" && !shop.canPlayEndless().ok) {
+        audio.playBonk();
+        return;
+      }
       state.gameMode = picked;
       state.endlessBiomeIdx = 0;
       refreshLoadout();
@@ -3529,52 +3590,50 @@
   resetWorld(true);
 
   let lastTime = performance.now();
-  let accumulator = 0;
-  let prevRenderX = state.monkey.x;
-  let prevRenderY = state.monkey.y;
-  let prevRenderAngle = state.monkey.angle;
-  let prevCameraX = state.cameraX;
+  let smoothedFrameDt = 1 / 60;
+
+  function smoothRefreshDt(rawDt) {
+    // Snap/smooth OS rAF timestamp jitter to native refresh cadence (60Hz / 90Hz / 120Hz / 144Hz)
+    // Eliminates 0-step/2-step beat-frequency judder & 1-frame interpolation lag!
+    let target = rawDt;
+    if (rawDt >= 0.0135 && rawDt <= 0.0195) {
+      target = 1 / 60;
+    } else if (rawDt >= 0.0068 && rawDt <= 0.0098) {
+      target = 1 / 120;
+    } else if (rawDt >= 0.0098 && rawDt <= 0.0125) {
+      target = 1 / 90;
+    } else if (rawDt >= 0.0056 && rawDt < 0.0068) {
+      target = 1 / 144;
+    }
+    // Reset smoother smoothly after tab-switch spikes; otherwise gently filter jitter
+    if (Math.abs(target - smoothedFrameDt) > 0.008) {
+      smoothedFrameDt = target;
+    } else {
+      smoothedFrameDt = smoothedFrameDt * 0.8 + target * 0.2;
+    }
+    return smoothedFrameDt;
+  }
 
   function loop(now) {
-    const frameDt = Math.min(0.05, (now - lastTime) / 1000);
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
 
     if (state.mode !== "PAUSED") {
-      accumulator += frameDt;
-      while (accumulator >= FIXED_DT) {
-        prevRenderX = state.monkey.x;
-        prevRenderY = state.monkey.y;
-        prevRenderAngle = state.monkey.angle;
-        prevCameraX = state.cameraX;
-        stepPhysics(FIXED_DT);
-        accumulator -= FIXED_DT;
+      const frameDt = smoothRefreshDt(rawDt);
+      // Sub-step pendulum & physics at ~120Hz (2 substeps at 60Hz, 1 substep at 120Hz)
+      // so every entity (monkey, vine, trail, camera, frogs, particles) advances 1:1 with the display!
+      const substeps = frameDt > 0.011 ? Math.min(4, Math.ceil(frameDt / SUBSTEP_DT)) : 1;
+      const subDt = frameDt / substeps;
+      for (let s = 0; s < substeps; s++) {
+        stepPhysics(subDt);
       }
     }
 
-    // Sync Boost & Power-Up HUD bars at most once per animation frame (never 120x/sec!)
+    // Sync Boost & Power-Up HUD bars at most once per animation frame
     updateBoostHud();
     updatePowerupHud();
 
-    // Smooth sub-frame interpolation so 60Hz/120Hz scrolling & swinging has zero micro-judder
-    const alpha = state.mode === "PAUSED" ? 1 : accumulator / FIXED_DT;
-    const savedX = state.monkey.x;
-    const savedY = state.monkey.y;
-    const savedAngle = state.monkey.angle;
-    const savedCamX = state.cameraX;
-
-    if (Math.abs(savedX - prevRenderX) < 120) {
-      state.monkey.x = prevRenderX + (savedX - prevRenderX) * alpha;
-      state.monkey.y = prevRenderY + (savedY - prevRenderY) * alpha;
-      state.monkey.angle = prevRenderAngle + (savedAngle - prevRenderAngle) * alpha;
-      state.cameraX = prevCameraX + (savedCamX - prevCameraX) * alpha;
-    }
-
     renderer.render(state);
-
-    state.monkey.x = savedX;
-    state.monkey.y = savedY;
-    state.monkey.angle = savedAngle;
-    state.cameraX = savedCamX;
 
     requestAnimationFrame(loop);
   }

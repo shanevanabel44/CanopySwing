@@ -48,7 +48,7 @@ const MAP_CATALOG = [
     currencyName: "Snowflakes",
     totemName: "Blue Ice Gem",
     enemyName: "Snow Golems",
-    xpRequired: 150,
+    xpRequired: 750,
     price: 75,
     requires: "jungle",
     desc: "Razor-sharp icicle caverns patrolled by frosty Snow Golems.",
@@ -85,7 +85,7 @@ const MAP_CATALOG = [
     currencyName: "Water Drops",
     totemName: "Egyptian Amulet",
     enemyName: "Evil Scarab Beetles",
-    xpRequired: 400,
+    xpRequired: 2000,
     price: 150,
     requires: "ice",
     desc: "Scorching cactus canyons ruled by armored Evil Scarab Beetles.",
@@ -122,7 +122,7 @@ const MAP_CATALOG = [
     currencyName: "Gold Coins",
     totemName: "Swamp Diamond",
     enemyName: "Swamp Bugs & Monster Vines",
-    xpRequired: 750,
+    xpRequired: 4000,
     price: 250,
     requires: "desert",
     desc: "Overgrown bog full of giant bugs & floor-reaching Swamp Monster vines (press C to slice!).",
@@ -443,6 +443,7 @@ const SHOP_CATALOG = {
 };
 
 const STORAGE_SHOP_KEY = "canopy_swing_shop_v2";
+const ENDLESS_XP_REQUIRED = 5000;
 
 class CanopyShop {
   constructor() {
@@ -555,6 +556,22 @@ class CanopyShop {
 
   isMapUnlocked(id) {
     return this.data.unlockedMaps.includes(id);
+  }
+
+  canPlayEndless() {
+    const totalMaps = MAP_CATALOG.length;
+    const unlockedCount = MAP_CATALOG.filter((m) => this.data.unlockedMaps.includes(m.id)).length;
+    const allMapsUnlocked = unlockedCount >= totalMaps;
+    const xp = this.data.xp;
+    const ok = allMapsUnlocked && xp >= ENDLESS_XP_REQUIRED;
+    return {
+      ok,
+      allMapsUnlocked,
+      unlockedCount,
+      totalMaps,
+      xp,
+      xpRequired: ENDLESS_XP_REQUIRED,
+    };
   }
 
   canUnlockMap(id) {
@@ -680,4 +697,5 @@ class CanopyShop {
 
 window.MAP_CATALOG = MAP_CATALOG;
 window.SHOP_CATALOG = SHOP_CATALOG;
+window.ENDLESS_XP_REQUIRED = ENDLESS_XP_REQUIRED;
 window.CanopyShop = CanopyShop;

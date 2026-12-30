@@ -1,5 +1,17 @@
 // High-DPI Canvas 2D Renderer for Canopy Swing
 
+// Pre-allocated dash patterns & font strings (zero per-frame array/string GC churn!)
+const DASH_EMPTY = [];
+const DASH_5_4 = [5, 4];
+const DASH_6_8 = [6, 8];
+const DASH_10_8 = [10, 8];
+const DASH_7_6 = [7, 6];
+const DASH_14_10 = [14, 10];
+const DASH_8_6 = [8, 6];
+const DASH_6_4 = [6, 4];
+const FONT_POP_SM = '900 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const FONT_POP_LG = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
 const BIOMES = [
   {
     name: "Emerald Morning",
@@ -109,7 +121,7 @@ class JungleRenderer {
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.dpr = dpr;
@@ -147,12 +159,12 @@ class JungleRenderer {
     if (map && map.id !== "jungle" && map.theme) {
       return map.theme;
     }
-    const q = Math.round(state.biomeProgress * 100);
+    const q = Math.round(state.biomeProgress * 20);
     if (q === this._biomeCacheKey && this._cachedJungleBiome) {
       return this._cachedJungleBiome;
     }
     this._biomeCacheKey = q;
-    const b = this.getBlendedBiome(state.biomeProgress);
+    const b = this.getBlendedBiome(q / 20);
     const jt = window.MAP_CATALOG[0].theme;
     this._cachedJungleBiome = {
       ...b,
@@ -1206,7 +1218,7 @@ class JungleRenderer {
         ctx.save();
         ctx.strokeStyle = isActive ? "#ffe066" : "rgba(255, 224, 102, 0.85)";
         ctx.lineWidth = isActive ? 3 : 2.2;
-        if (!isActive) ctx.setLineDash([5, 4]);
+        if (!isActive) ctx.setLineDash(DASH_5_4);
         ctx.beginPath();
         ctx.arc(a.x, a.y, (isActive ? 17 : 19) * pulse, 0, Math.PI * 2);
         ctx.stroke();
@@ -1246,7 +1258,7 @@ class JungleRenderer {
       ctx.save();
       ctx.strokeStyle = "rgba(255, 236, 150, 0.28)";
       ctx.lineWidth = 2;
-      ctx.setLineDash([6, 8]);
+      ctx.setLineDash(DASH_6_8);
       ctx.beginPath();
       ctx.moveTo(m.x, m.y - 6);
       ctx.lineTo(a.x, a.y);
@@ -1346,12 +1358,12 @@ class JungleRenderer {
 
     ctx.strokeStyle = "#ffe675";
     ctx.lineWidth = 2.8;
-    ctx.setLineDash([10, 8]);
+    ctx.setLineDash(DASH_10_8);
     ctx.lineDashOffset = -time * 58;
     ctx.beginPath();
     ctx.ellipse(0, 0, ring.radius * 0.46 * pulse, ring.radius * pulse, 0, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_EMPTY);
 
     // Mini glowing Jet/Plane silhouette emblem inside the portal
     const bob = Math.sin(time * 6 + ring.phase) * 3;
@@ -1607,13 +1619,13 @@ class JungleRenderer {
     // Dotted emerald targeting beam from monkey blaster to locked enemy
     ctx.strokeStyle = "rgba(74, 255, 158, 0.55)";
     ctx.lineWidth = 2;
-    ctx.setLineDash([7, 6]);
+    ctx.setLineDash(DASH_7_6);
     ctx.lineDashOffset = -time * 70;
     ctx.beginPath();
     ctx.moveTo(monkey.x + 14, monkey.y + 2);
     ctx.lineTo(target.x, target.y);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_EMPTY);
 
     // Spinning emerald lock-on diamond reticle around the enemy!
     ctx.translate(target.x, target.y);
@@ -2353,41 +2365,39 @@ class JungleRenderer {
     const mx = state.monkey.x - state.cameraX;
     const my = state.monkey.y;
 
-    // Smooth slow-mo cinematic vignette
+    // Smooth slow-mo cinematic vignette (zero per-frame gradient allocations!)
     const env = Math.sin(progress * Math.PI);
     ctx.save();
-    const vig = ctx.createRadialGradient(mx, my, 55, mx, my, W * 0.72);
-    vig.addColorStop(0, "rgba(10, 42, 54, 0)");
-    vig.addColorStop(1, isExit ? `rgba(38, 14, 6, ${0.48 * env})` : `rgba(4, 18, 28, ${0.52 * env})`);
-    ctx.fillStyle = vig;
+    ctx.fillStyle = isExit ? `rgba(38, 14, 6, ${(0.36 * env).toFixed(2)})` : `rgba(4, 18, 28, ${(0.4 * env).toFixed(2)})`;
     ctx.fillRect(0, 0, W, H);
 
     // Converging rings on enter, expanding shatter rings on exit!
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash(DASH_14_10);
     for (let i = 0; i < 3; i++) {
       const p = (progress * 2.2 + i * 0.33) % 1;
       const r = isExit ? lerp(24, 130, p) : lerp(125, 26, p);
       ctx.strokeStyle = isExit
-        ? (i % 2 === 0 ? `rgba(255, 140, 56, ${(1 - p) * 0.85})` : `rgba(120, 238, 138, ${(1 - p) * 0.85})`)
-        : (i % 2 === 0 ? `rgba(110, 248, 255, ${(1 - p) * 0.85})` : `rgba(255, 224, 92, ${(1 - p) * 0.85})`);
-      ctx.lineWidth = 3.5;
-      ctx.setLineDash([14, 10]);
+        ? (i % 2 === 0 ? `rgba(255, 140, 56, ${((1 - p) * 0.85).toFixed(2)})` : `rgba(120, 238, 138, ${((1 - p) * 0.85).toFixed(2)})`)
+        : (i % 2 === 0 ? `rgba(110, 248, 255, ${((1 - p) * 0.85).toFixed(2)})` : `rgba(255, 224, 92, ${((1 - p) * 0.85).toFixed(2)})`);
       ctx.lineDashOffset = -state.time * 120 * (i % 2 === 0 ? 1 : -1);
       ctx.beginPath();
       ctx.arc(mx, my, r, 0, Math.PI * 2);
       ctx.stroke();
     }
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_EMPTY);
 
-    // Transformation flash burst
+    // Transformation flash burst (concentric flat fills — zero gradient allocations!)
     if (!isExit && progress > 0.78) {
       const flash = Math.sin(((progress - 0.78) / 0.22) * Math.PI);
-      const glow = ctx.createRadialGradient(mx, my, 6, mx, my, 110 * flash + 25);
-      glow.addColorStop(0, `rgba(255, 255, 255, ${0.75 * flash})`);
-      glow.addColorStop(0.5, `rgba(109, 248, 255, ${0.45 * flash})`);
-      glow.addColorStop(1, "rgba(109, 248, 255, 0)");
-      ctx.fillStyle = glow;
+      const outerR = 110 * flash + 25;
+      ctx.fillStyle = `rgba(109, 248, 255, ${(0.32 * flash).toFixed(2)})`;
       ctx.beginPath();
-      ctx.arc(mx, my, 110 * flash + 25, 0, Math.PI * 2);
+      ctx.arc(mx, my, outerR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.65 * flash).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, outerR * 0.48, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -2404,7 +2414,7 @@ class JungleRenderer {
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.font = FONT_POP_LG;
     ctx.fillStyle = "rgba(6, 20, 26, 0.82)";
     ctx.fillText(label, bx + 2, by + 2);
     ctx.fillStyle = isExit
@@ -2419,15 +2429,7 @@ class JungleRenderer {
     this._roundRect(ctx, bx - barW / 2, by + 18, barW, barH, 4);
     ctx.fill();
 
-    const barGrad = ctx.createLinearGradient(bx - barW / 2, 0, bx + barW / 2, 0);
-    if (isExit) {
-      barGrad.addColorStop(0, "#ff7c38");
-      barGrad.addColorStop(1, "#6be081");
-    } else {
-      barGrad.addColorStop(0, "#6ef8ff");
-      barGrad.addColorStop(1, "#ffe066");
-    }
-    ctx.fillStyle = barGrad;
+    ctx.fillStyle = isExit ? "#6be081" : "#6ef8ff";
     this._roundRect(ctx, bx - barW / 2, by + 18, barW * Math.min(1, progress), barH, 4);
     ctx.fill();
 
@@ -2436,26 +2438,25 @@ class JungleRenderer {
 
   _drawSpeedLines(ctx, W, H, time) {
     ctx.save();
-    // Subtle cyan/gold vignette glow around screen edges
-    const edgeGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, H * 0.3, W * 0.5, H * 0.5, W * 0.72);
-    edgeGrad.addColorStop(0, "rgba(109, 248, 255, 0)");
-    edgeGrad.addColorStop(1, "rgba(62, 232, 255, 0.18)");
-    ctx.fillStyle = edgeGrad;
-    ctx.fillRect(0, 0, W, H);
+    // Subtle cyan top/bottom speed glow bands (zero per-frame radial gradients!)
+    ctx.fillStyle = "rgba(62, 232, 255, 0.1)";
+    ctx.fillRect(0, 0, W, 38);
+    ctx.fillRect(0, H - 38, W, 38);
 
-    // Supersonic horizontal wind streaks
+    // Batch supersonic horizontal wind streaks into just 2 GPU stroke calls!
     ctx.lineCap = "round";
-    for (let i = 0; i < 16; i++) {
-      const seed = (i * 73.1) % 1;
-      const y = ((i * 43 + 17) % (H - 40)) + 20;
-      const len = 70 + (i % 4) * 45;
-      const speed = 1650 + (i % 3) * 350;
-      const x = W + len - (((time * speed + i * 190) % (W + len * 2)));
-      ctx.strokeStyle = i % 2 === 0 ? "rgba(130, 252, 255, 0.42)" : "rgba(255, 235, 130, 0.35)";
-      ctx.lineWidth = 1.6 + seed * 1.6;
+    ctx.lineWidth = 2.2;
+    for (let parity = 0; parity < 2; parity++) {
+      ctx.strokeStyle = parity === 0 ? "rgba(130, 252, 255, 0.42)" : "rgba(255, 235, 130, 0.35)";
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + len, y);
+      for (let i = parity; i < 14; i += 2) {
+        const y = ((i * 43 + 17) % (H - 40)) + 20;
+        const len = 70 + (i % 4) * 45;
+        const speed = 1650 + (i % 3) * 350;
+        const x = W + len - ((time * speed + i * 190) % (W + len * 2));
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + len, y);
+      }
       ctx.stroke();
     }
     ctx.restore();
@@ -2564,12 +2565,12 @@ class JungleRenderer {
 
       ctx.strokeStyle = warnBlink ? "#ff884d" : "#6effa8";
       ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
+      ctx.setLineDash(DASH_8_6);
       ctx.lineDashOffset = -time * 65;
       ctx.beginPath();
       ctx.arc(0, 0, 36, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_EMPTY);
       ctx.restore();
     }
 
@@ -2605,7 +2606,7 @@ class JungleRenderer {
         ? "rgba(102, 248, 255, 0.78)"
         : "rgba(182, 232, 174, 0.52)";
       ctx.lineWidth = 2;
-      ctx.setLineDash(armorStyle === "cyberaegis" ? [6, 4] : []);
+      ctx.setLineDash(armorStyle === "cyberaegis" ? DASH_6_4 : DASH_EMPTY);
       ctx.beginPath();
       ctx.arc(2, 0, 29, 0, Math.PI * 2);
       ctx.stroke();
@@ -3319,44 +3320,51 @@ class JungleRenderer {
   }
 
   _drawParticles(ctx, particles) {
-    for (const p of particles) {
+    if (particles.length === 0) return;
+    ctx.save();
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
       const alpha = Math.max(0, p.life / p.maxLife);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
       ctx.globalAlpha = alpha;
 
       if (p.kind === "leaf") {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.ellipse(0, 0, p.size, p.size * 0.48, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.x, p.y, p.size, p.size * 0.48, p.rot, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === "sparkle") {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === "ring") {
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 2.5;
         const radius = p.size * (1 + (1 - alpha) * 2.2);
         ctx.beginPath();
-        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   _drawPopups(ctx, popups) {
+    if (popups.length === 0) return;
     ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    for (const pop of popups) {
+    let lastFont = "";
+    for (let i = 0; i < popups.length; i++) {
+      const pop = popups[i];
       const alpha = Math.max(0, pop.life / pop.maxLife);
       ctx.globalAlpha = alpha;
-      ctx.font = `900 ${pop.size}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-      ctx.fillStyle = "rgba(10, 28, 18, 0.75)";
+      const font = pop.size >= 21 ? FONT_POP_LG : FONT_POP_SM;
+      if (font !== lastFont) {
+        ctx.font = font;
+        lastFont = font;
+      }
+      ctx.fillStyle = "rgba(10, 28, 18, 0.78)";
       ctx.fillText(pop.text, pop.x + 1.5, pop.y + 2);
       ctx.fillStyle = pop.color;
       ctx.fillText(pop.text, pop.x, pop.y);
