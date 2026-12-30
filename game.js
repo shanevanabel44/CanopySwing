@@ -14,13 +14,16 @@
   const BASE_SPEED_MAX = 345;
   const TREE_WIDTH = 82;
 
-  const STORAGE_BEST_KEY = "canopy_swing_best_v1";
+  const STORAGE_BEST_KEY = "canopy_swing_best_v2";
 
   // DOM Elements
   const canvas = document.getElementById("game-canvas");
   const scoreDisplay = document.getElementById("score-display");
   const bestScoreHud = document.getElementById("best-score-hud");
+  const currencyIconHud = document.getElementById("currency-icon-hud");
   const coinCountHud = document.getElementById("coin-count");
+  const xpCountHud = document.getElementById("xp-count");
+  const enemyIconHud = document.getElementById("enemy-icon-hud");
   const frogCountHud = document.getElementById("frog-count");
   const armorHud = document.getElementById("armor-hud");
   const armorPipsEl = document.getElementById("armor-pips");
@@ -31,9 +34,14 @@
   const controlPill = document.getElementById("control-pill");
   const controlStateText = document.getElementById("control-state-text");
   const biomeToast = document.getElementById("biome-toast");
+  const startBiomeTag = document.getElementById("start-biome-tag");
 
-  // Shop DOM Elements
+  // Shop & Map Discovery DOM Elements
   const shopOverlay = document.getElementById("shop-overlay");
+  const shopBiomeBadge = document.getElementById("shop-biome-badge");
+  const shopTitleEl = document.getElementById("shop-title");
+  const shopXpBalance = document.getElementById("shop-xp-balance");
+  const shopCurrencyIcon = document.getElementById("shop-currency-icon");
   const shopCoinBalance = document.getElementById("shop-coin-balance");
   const shopItemsList = document.getElementById("shop-items-list");
   const statSpeedEl = document.getElementById("stat-speed");
@@ -41,7 +49,9 @@
   const statShieldsEl = document.getElementById("stat-shields");
   const btnShopHud = document.getElementById("btn-shop-hud");
   const btnShopStart = document.getElementById("btn-shop-start");
+  const btnMapsStart = document.getElementById("btn-maps-start");
   const btnShopGameover = document.getElementById("btn-shop-gameover");
+  const btnMapsGameover = document.getElementById("btn-maps-gameover");
   const btnShopClose = document.getElementById("btn-shop-close");
   const shopTabBtns = typeof document.querySelectorAll === "function"
     ? Array.from(document.querySelectorAll(".shop-tab"))
@@ -52,6 +62,7 @@
   const touchSwingBtn = document.getElementById("touch-swing");
   const touchSwingIcon = document.getElementById("touch-swing-icon");
   const touchSwingLabel = document.getElementById("touch-swing-label");
+  const touchSliceBtn = document.getElementById("touch-slice");
   const touchShootBtn = document.getElementById("touch-shoot");
   const touchBoostBtn = document.getElementById("touch-boost");
   const isTouchDevice =
@@ -74,7 +85,8 @@
 
   const finalScoreEl = document.getElementById("final-score");
   const finalBestEl = document.getElementById("final-best");
-  const finalFrogsEl = document.getElementById("final-frogs");
+  const finalXpEl = document.getElementById("final-xp");
+  const finalCurrencyLabel = document.getElementById("final-currency-label");
   const finalCoinsEl = document.getElementById("final-coins");
   const newBestBanner = document.getElementById("new-best-banner");
   const medalBadge = document.getElementById("medal-badge");
@@ -98,6 +110,7 @@
     frogsBlasted: 0,
     bananasCollected: 0,
     coinsEarnedRun: 0,
+    xpEarnedRun: 0,
     pointsSinceRegen: 0,
     treesSpawned: 0,
     isNewBest: false,
@@ -116,6 +129,8 @@
     boostHeld: false,
     shootCooldown: 0,
     shootHudFlash: 0,
+    slashCooldown: 0,
+    slashHudFlash: 0,
     flightMode: false,
 
     flightTransition: {
@@ -126,6 +141,7 @@
     },
 
     loadout: {
+      map: shop.getEquippedMap(),
       skin: shop.getEquippedSkin(),
       gun: shop.getEquippedGun(),
       armor: shop.getEquippedArmor(),
@@ -154,6 +170,7 @@
       aimAngle: 0,
       gunRecoil: 0,
       muzzleFlash: 0,
+      slashTimer: 0,
       invulnTimer: 0,
       armorShields: 0,
       trail: [],
@@ -174,6 +191,7 @@
     anchors: [],
     bananas: [],
     totems: [],
+    swampVines: [],
     frogs: [],
     ragdolls: [],
     bullets: [],
@@ -228,15 +246,47 @@
     }
   }
 
+  function applyBiomeTheme(map) {
+    if (typeof document !== "undefined" && document.body && document.body.dataset) {
+      document.body.dataset.biome = map.id;
+    }
+    if (currencyIconHud) currencyIconHud.textContent = map.currencyIcon;
+    if (shopCurrencyIcon) shopCurrencyIcon.textContent = map.currencyIcon;
+    if (finalCurrencyLabel) finalCurrencyLabel.textContent = `${map.currencyIcon} EARNED`;
+    if (startBiomeTag) startBiomeTag.textContent = `${map.icon} ${map.name.toUpperCase()}`;
+    if (shopBiomeBadge) shopBiomeBadge.textContent = `${map.icon} ${map.name.toUpperCase()}`;
+    if (shopTitleEl) {
+      const titles = {
+        jungle: "Jungle Outpost",
+        ice: "Frostbite Outpost",
+        desert: "Sunscorch Bazaar",
+        swamp: "Murkwater Post",
+      };
+      shopTitleEl.textContent = titles[map.id] || "Biome Store";
+    }
+    if (enemyIconHud) {
+      const icons = { jungle: "🐸", ice: "⛄", desert: "🪲", swamp: "🪲" };
+      enemyIconHud.textContent = icons[map.id] || "🐸";
+    }
+  }
+
   function refreshLoadout() {
+    const prevMapId = state.loadout.map ? state.loadout.map.id : "jungle";
+    const newMap = shop.getEquippedMap();
     state.loadout = {
+      map: newMap,
       skin: shop.getEquippedSkin(),
       gun: shop.getEquippedGun(),
       armor: shop.getEquippedArmor(),
       stats: shop.getCombinedStats(),
     };
+    applyBiomeTheme(newMap);
     if (state.mode === "READY") {
       state.monkey.armorShields = state.loadout.stats.maxShields;
+      if (prevMapId !== newMap.id) {
+        // Refresh visible obstacles/entities cleanly when switching maps on Start Screen
+        state.swampVines = [];
+      }
     } else if (state.monkey.armorShields > state.loadout.stats.maxShields) {
       state.monkey.armorShields = state.loadout.stats.maxShields;
     }
@@ -249,9 +299,12 @@
   };
 
   function updateCoinAndArmorHud() {
-    const coins = shop.getCoins();
-    coinCountHud.textContent = String(coins);
-    if (shopCoinBalance) shopCoinBalance.textContent = String(coins);
+    const curr = shop.getCurrency();
+    const xp = shop.getXP();
+    coinCountHud.textContent = String(curr);
+    if (xpCountHud) xpCountHud.textContent = String(xp);
+    if (shopCoinBalance) shopCoinBalance.textContent = String(curr);
+    if (shopXpBalance) shopXpBalance.textContent = String(xp);
 
     const shields = state.monkey.armorShields;
     const maxShields = Math.max(state.loadout.stats.maxShields, shields);
@@ -263,15 +316,19 @@
     }
   }
 
-  function awardCoins(baseAmount, popupX, popupY, showCoinPopup = false) {
+  function awardCurrency(baseAmount) {
     const total = Math.max(1, Math.round(baseAmount * state.loadout.stats.coinMult));
-    // Defer synchronous localStorage disk write until crash/pause/shop/pagehide!
-    shop.addCoins(total, true);
+    shop.addCurrency(total, true);
     state.coinsEarnedRun += total;
-    coinCountHud.textContent = String(shop.getCoins());
-    if (showCoinPopup) {
-      addPopup(popupX, popupY, `+${total} 🪙`, "#ffe066", 18);
-    }
+    coinCountHud.textContent = String(shop.getCurrency());
+    return total;
+  }
+
+  function awardXP(baseAmount) {
+    const total = Math.max(1, Math.round(baseAmount * state.loadout.stats.xpMult));
+    shop.addXP(total, true);
+    state.xpEarnedRun += total;
+    if (xpCountHud) xpCountHud.textContent = String(shop.getXP());
     return total;
   }
 
@@ -296,6 +353,7 @@
     state.frogsBlasted = 0;
     state.bananasCollected = 0;
     state.coinsEarnedRun = 0;
+    state.xpEarnedRun = 0;
     state.pointsSinceRegen = 0;
     state.treesSpawned = 0;
     state.isNewBest = false;
@@ -312,6 +370,8 @@
     state.boostHeld = false;
     state.shootCooldown = 0;
     state.shootHudFlash = 0;
+    state.slashCooldown = 0;
+    state.slashHudFlash = 0;
     state.flightMode = false;
     state.flightTransition = {
       active: false,
@@ -338,6 +398,7 @@
       aimAngle: 0,
       gunRecoil: 0,
       muzzleFlash: 0,
+      slashTimer: 0,
       invulnTimer: 0,
       armorShields: state.loadout.stats.maxShields,
       trail: [],
@@ -356,6 +417,7 @@
     state.anchors = [];
     state.bananas = [];
     state.totems = [];
+    state.swampVines = [];
     state.frogs = [];
     state.ragdolls = [];
     state.bullets = [];
@@ -506,13 +568,15 @@
       addPopup(popupX, popupY, popupText, popupColor, 22);
     }
 
-    // Progress time-of-day jungle biome every 10 points!
-    const newBiomeIdx = Math.floor(state.score / 10);
-    if (newBiomeIdx > state.biomeIndex) {
-      state.biomeIndex = newBiomeIdx;
-      state.targetBiomeProgress = newBiomeIdx;
-      const bName = window.BIOMES[newBiomeIdx % window.BIOMES.length].name;
-      showBiomeToast(bName);
+    // Progress time-of-day lighting every 10 points when in Jungle
+    if (state.loadout.map.id === "jungle") {
+      const newBiomeIdx = Math.floor(state.score / 10);
+      if (newBiomeIdx > state.biomeIndex) {
+        state.biomeIndex = newBiomeIdx;
+        state.targetBiomeProgress = newBiomeIdx;
+        const bName = window.BIOMES[newBiomeIdx % window.BIOMES.length].name;
+        showBiomeToast(bName);
+      }
     }
   }
 
@@ -551,6 +615,9 @@
     }
     if (state.totems.length > 6) {
       state.totems = state.totems.filter((t) => t.x > cullX && !t.collected);
+    }
+    if (state.swampVines.length > 14) {
+      state.swampVines = state.swampVines.filter((v) => v.x > cullX);
     }
   }
 
@@ -687,8 +754,33 @@
       state.nextTotemTree += 30 + Math.floor(Math.random() * 21);
     }
 
-    // Spawn a Golden Banana on ~60% of gates
-    if (Math.random() < 0.62) {
+    // In Swamp biome: spawn living Avatar-style Swamp Monster lurking in the bog (erupts up at you — slice with C!)
+    if (state.loadout.map.id === "swamp" && state.treesSpawned >= 2 && Math.random() < 0.62) {
+      const svX = corridorStart + (corridorEnd - corridorStart) * (0.38 + Math.random() * 0.28);
+      const vineTopY = Math.max(145, Math.min(GROUND_Y - 180, gapY - 25));
+      state.swampVines.push({
+        id: nextId++,
+        x: svX,
+        topY: vineTopY,
+        rise: 0,
+        erupted: false,
+        armTipX: svX,
+        armTipY: GROUND_Y - 14,
+        phase: Math.random() * Math.PI * 2,
+        sliced: false,
+        stubHeight: 28,
+        cutX: 0,
+        cutY: 0,
+        cutVx: 0,
+        cutVy: 0,
+        cutRot: 0,
+        cutLen: 95,
+        cutAlpha: 0,
+      });
+    }
+
+    // Spawn biome currency pickups (Bananas / Snowflakes / Water Drops / Gold Coins) generously (~82% of gates)
+    if (Math.random() < 0.82) {
       state.bananas.push({
         id: nextId++,
         x: treeX + TREE_WIDTH * 0.5,
@@ -1143,6 +1235,81 @@
     }
   }
 
+  function swipeMachete() {
+    if (state.mode !== "PLAYING" || state.slashCooldown > 0) return;
+
+    const m = state.monkey;
+    const reach = 86 * (state.loadout.stats.slashReach || 1.0);
+    m.slashTimer = 0.22;
+    state.slashCooldown = 0.26;
+    state.slashHudFlash = 0.18;
+    controlPill.classList.add("slicing");
+    audio.playMacheteSwipe();
+
+    // 1. Slice living Avatar-style Swamp Monster & its reaching vine arm!
+    let choppedVine = false;
+    for (const sv of state.swampVines) {
+      if (sv.sliced) continue;
+      const tipX = sv.armTipX !== undefined ? sv.armTipX : sv.x;
+      const tipY = sv.armTipY !== undefined ? sv.armTipY : sv.topY;
+      const dxArm = tipX - m.x;
+      const dxBody = sv.x - m.x;
+      const inHoriz = (dxArm >= -30 && dxArm <= reach + 32) || (dxBody >= -30 && dxBody <= reach + 32);
+      if (inHoriz && m.y + 46 >= tipY - 16) {
+        sliceSwampVine(sv);
+        choppedVine = true;
+      }
+    }
+
+    // 2. Also slice close-up enemies into ragdolls!
+    for (const frog of state.frogs) {
+      if (!frog.alive) continue;
+      const dx = frog.x - m.x;
+      const dy = frog.y - m.y;
+      if (dx >= -18 && dx <= reach + 18 && Math.abs(dy) <= reach * 0.78) {
+        blastFrog(frog, true, 520, -180);
+      }
+    }
+
+    // 3. Deflect/chop incoming enemy projectiles!
+    for (let j = state.venomOrbs.length - 1; j >= 0; j--) {
+      const orb = state.venomOrbs[j];
+      const dx = orb.x - m.x;
+      const dy = orb.y - m.y;
+      if (dx >= -18 && dx <= reach + 15 && Math.abs(dy) <= reach * 0.72) {
+        state.venomOrbs.splice(j, 1);
+        spawnLeafBurst(orb.x, orb.y, 6, true);
+        addPopup(orb.x, orb.y - 12, "PARRY!", "#b8ffd4", 18);
+      }
+    }
+
+    if (choppedVine) {
+      audio.playVineSlice();
+    }
+  }
+
+  function sliceSwampVine(sv) {
+    if (sv.sliced) return;
+    sv.sliced = true;
+    const tipX = sv.armTipX !== undefined ? sv.armTipX : sv.x;
+    const tipY = sv.armTipY !== undefined ? sv.armTipY : sv.topY;
+    const cutPointY = Math.min(GROUND_Y - 40, Math.max(tipY + 25, state.monkey.y));
+    sv.stubHeight = Math.max(18, GROUND_Y - cutPointY - 12);
+    sv.cutLen = Math.max(48, cutPointY - tipY + 20);
+    sv.cutX = (sv.x + tipX) * 0.5;
+    sv.cutY = (tipY + cutPointY) * 0.5;
+    sv.cutVx = 190 + Math.random() * 90;
+    sv.cutVy = -220;
+    sv.cutRot = 0;
+    sv.cutAlpha = 1;
+
+    addBoostCharge(18);
+    const xpGained = awardXP(10);
+    addScore(1, tipX, tipY - 12, `MONSTER SLICED! +${xpGained} XP`, "#b8ff59");
+    state.shakeTime = Math.max(state.shakeTime, 0.1);
+    spawnLeafBurst(sv.cutX, sv.cutY, 12, false);
+  }
+
   function activateBoost() {
     if (state.mode !== "PLAYING") return;
     if (state.boost.active) return;
@@ -1329,13 +1496,15 @@
     spawnFrogRagdoll(frog, (smashed ? hitVx * 1.35 : hitVx) * kb, (smashed ? hitVy - 160 : hitVy) * Math.min(1.8, kb));
 
     addBoostCharge(smashed ? 22 : 35);
-    const coinsGained = awardCoins(2, frog.x, frog.y + 6, false);
+    const xpGained = awardXP(12);
+    const enemyEmojis = { jungle: "🐸", ice: "⛄", desert: "🪲", swamp: "🪲" };
+    const eIcon = enemyEmojis[state.loadout.map.id] || "🐸";
     addScore(
       1,
       frog.x,
       frog.y - 18,
-      smashed ? `SMASH! +${coinsGained}🪙` : `+1 🐸 +${coinsGained}🪙`,
-      smashed ? "#74f7ff" : "#ffe066"
+      smashed ? `SMASH! +${xpGained} XP` : `+1 ${eIcon} +${xpGained} XP`,
+      smashed ? "#74f7ff" : "#cfa8ff"
     );
 
     audio.playFrogPop();
@@ -1580,7 +1749,7 @@
     state.mode = "GAMEOVER";
     finalScoreEl.textContent = String(state.score);
     finalBestEl.textContent = String(bestScore);
-    finalFrogsEl.textContent = String(state.frogsBlasted);
+    if (finalXpEl) finalXpEl.textContent = `+${state.xpEarnedRun}`;
     finalCoinsEl.textContent = `+${state.coinsEarnedRun}`;
     newBestBanner.classList.toggle("hidden", !state.isNewBest);
 
@@ -1697,6 +1866,10 @@
         for (const f of state.frogs) f.x += shift;
         for (const r of state.speedRings) r.x += shift;
         for (const tot of state.totems) tot.x += shift;
+        for (const sv of state.swampVines) {
+          sv.x += shift;
+          if (sv.armTipX !== undefined) sv.armTipX += shift;
+        }
         state.nextTreeX += shift;
       }
       const lastAnchor = state.anchors[state.anchors.length - 1];
@@ -1775,15 +1948,21 @@
       return;
     }
 
-    // Cooldowns, invulnerability, totem power-ups & gun animations
+    // Cooldowns, invulnerability, totem power-ups, machete & gun animations
     if (state.shootCooldown > 0) state.shootCooldown = Math.max(0, state.shootCooldown - dt);
+    if (state.slashCooldown > 0) state.slashCooldown = Math.max(0, state.slashCooldown - dt);
     if (m.gunRecoil > 0) m.gunRecoil = Math.max(0, m.gunRecoil - dt * 6.5);
     if (m.muzzleFlash > 0) m.muzzleFlash = Math.max(0, m.muzzleFlash - dt);
+    if (m.slashTimer > 0) m.slashTimer = Math.max(0, m.slashTimer - dt);
     if (m.invulnTimer > 0) m.invulnTimer = Math.max(0, m.invulnTimer - dt);
     if (state.totemBanner.timer > 0) state.totemBanner.timer = Math.max(0, state.totemBanner.timer - dt);
     if (state.shootHudFlash > 0) {
       state.shootHudFlash = Math.max(0, state.shootHudFlash - dt);
       if (state.shootHudFlash === 0) controlPill.classList.remove("shooting");
+    }
+    if (state.slashHudFlash > 0) {
+      state.slashHudFlash = Math.max(0, state.slashHudFlash - dt);
+      if (state.slashHudFlash === 0) controlPill.classList.remove("slicing");
     }
 
     // Tick active Totem Power-Up timers
@@ -2086,12 +2265,70 @@
         if (state.mode !== "PLAYING") return;
       }
 
-      // Score increment + Coins earned when monkey clears tree center!
+      // Score increment + XP earned when monkey clears tree center!
       if (!tree.passed && m.x > tree.x + tree.width * 0.5) {
         tree.passed = true;
         audio.playScore(state.score + 1);
-        const c = awardCoins(1, m.x + 12, m.y - 12, false);
-        addScore(1, m.x + 12, m.y - 34, `+1 · +${c}🪙`, "#ffe880");
+        const xpGained = awardXP(5);
+        addScore(1, m.x + 12, m.y - 34, `+1 · +${xpGained} XP`, "#d9b8ff");
+      }
+    }
+
+    // Update Living Avatar-style Swamp Monsters (erupt out of the bog & lunge vine arms up at you!)
+    for (const sv of state.swampVines) {
+      if (sv.sliced) {
+        // Recoil & sink back into the bog while severed vine arm tumbles away!
+        sv.rise = Math.max(0, (sv.rise || 0) - dt * 2.1);
+        if (sv.cutAlpha > 0) {
+          sv.cutVy += 640 * dt;
+          sv.cutX += sv.cutVx * dt;
+          sv.cutY += sv.cutVy * dt;
+          sv.cutRot += 6.2 * dt;
+          sv.cutAlpha = Math.max(0, sv.cutAlpha - dt * 1.35);
+        }
+        continue;
+      }
+
+      const distAhead = sv.x - m.x;
+      if (distAhead < 500 && distAhead > -120) {
+        if (!sv.erupted) {
+          sv.erupted = true;
+          spawnLeafBurst(sv.x, GROUND_Y - 10, 8, false);
+        }
+        // Surge upward out of the floor!
+        sv.rise = Math.min(1, (sv.rise || 0) + dt * 2.8);
+
+        // Actively reach & lunge dark-green vine tentacle arm up toward the monkey's altitude!
+        const targetTipY = Math.max(115, Math.min(GROUND_Y - 115, m.y - 6));
+        const leanAhead = Math.max(-18, Math.min(54, distAhead * 0.16));
+        const targetTipX = sv.x - leanAhead;
+        const reachRate = Math.min(1, dt * (distAhead < 240 ? 6.5 : 4.2));
+        sv.armTipX += (targetTipX - sv.armTipX) * reachRate;
+        sv.armTipY += (targetTipY - sv.armTipY) * reachRate;
+      }
+
+      // Check collision against active reaching vine arm + monster torso
+      if (sv.rise > 0.15) {
+        const hitArm =
+          Math.hypot(m.x - sv.armTipX, m.y - sv.armTipY) < MONKEY_RADIUS + 14 ||
+          circleIntersectsRect(
+            m.x,
+            m.y,
+            MONKEY_RADIUS,
+            Math.min(sv.x, sv.armTipX) - 9,
+            sv.armTipY,
+            Math.abs(sv.x - sv.armTipX) + 18,
+            GROUND_Y - sv.armTipY
+          );
+        if (hitArm) {
+          if (isBoosting || state.powerups.invincible > 0 || m.slashTimer > 0) {
+            sliceSwampVine(sv);
+            audio.playVineSlice();
+          } else {
+            triggerCrash("bot");
+            if (state.mode !== "PLAYING") return;
+          }
+        }
       }
     }
 
@@ -2304,18 +2541,19 @@
       }
     }
 
-    // Check Golden Banana Pickups (+Boost + 5 Coins!)
+    // Check Biome Currency Pickups (Bananas / Snowflakes / Water Drops / Gold Coins!)
+    const currIcon = state.loadout.map.currencyIcon;
     for (const b of state.bananas) {
       if (b.collected) continue;
       const dist = Math.hypot(m.x - b.x, m.y - b.y);
       if (dist < MONKEY_RADIUS + 20) {
         b.collected = true;
         state.bananasCollected += 1;
-        addBoostCharge(25);
-        const c = awardCoins(5, b.x, b.y - 16, false);
+        addBoostCharge(22);
+        const c = awardCurrency(5);
         audio.playBanana();
         spawnLeafBurst(b.x, b.y, 10, true);
-        addPopup(b.x, b.y - 16, `🍌 +${c}🪙`, "#ffe675", 20);
+        addPopup(b.x, b.y - 16, `+${c} ${currIcon}`, "#ffe675", 20);
       }
     }
   }
@@ -2405,9 +2643,13 @@
     }
   }
 
-  // --- In-Game Store Modal Controller ---
-  function openShop() {
-    if (state.shopOpen) return;
+  // --- In-Game Biome Store & Map Discovery Controller ---
+  function openShop(initialTab = null) {
+    if (initialTab) shop.activeTab = initialTab;
+    if (state.shopOpen) {
+      renderShopItems();
+      return;
+    }
     shop.flushSave();
     state.shopOpen = true;
     state.modeBeforeShop = state.mode;
@@ -2433,8 +2675,14 @@
   }
 
   function renderShopItems() {
-    const coins = shop.getCoins();
-    if (shopCoinBalance) shopCoinBalance.textContent = String(coins);
+    const curr = shop.getCurrency();
+    const xp = shop.getXP();
+    const activeMap = shop.getEquippedMap();
+    const currIcon = activeMap.currencyIcon;
+
+    if (shopCoinBalance) shopCoinBalance.textContent = String(curr);
+    if (shopXpBalance) shopXpBalance.textContent = String(xp);
+    if (shopCurrencyIcon) shopCurrencyIcon.textContent = currIcon;
 
     const st = shop.getCombinedStats();
     if (statSpeedEl) statSpeedEl.textContent = `${Math.round(st.speedMult * 100)}%`;
@@ -2447,6 +2695,82 @@
 
     if (!shopItemsList || typeof document.createElement !== "function") return;
     shopItemsList.innerHTML = "";
+    shopItemsList.classList.toggle("maps-layout", shop.activeTab === "maps");
+
+    // Special "Map Discovery" tab (Jungle -> Ice -> Desert -> Swamp)
+    if (shop.activeTab === "maps") {
+      for (const map of window.MAP_CATALOG) {
+        const unlocked = shop.isMapUnlocked(map.id);
+        const equipped = activeMap.id === map.id;
+        const check = shop.canUnlockMap(map.id);
+
+        const row = document.createElement("div");
+        row.className = `shop-item${equipped ? " equipped" : ""}`;
+
+        const iconBox = document.createElement("div");
+        iconBox.className = "shop-item-icon";
+        iconBox.textContent = map.icon;
+
+        const xpPct = map.xpRequired > 0 ? Math.min(100, Math.round((xp / map.xpRequired) * 100)) : 100;
+        const xpLine = unlocked
+          ? `Currency: ${map.currencyIcon} ${map.currencyName} · Totem: ${map.totemName}`
+          : `Requires ${map.xpRequired} XP (${Math.min(xp, map.xpRequired)}/${map.xpRequired}) · ${currIcon} ${map.price}`;
+
+        const info = document.createElement("div");
+        info.className = "shop-item-info";
+        info.innerHTML = `
+          <div class="shop-item-name">${map.name}<span class="map-step-badge">MAP ${map.order + 1}</span></div>
+          <div class="shop-item-desc">${map.desc}</div>
+          <div class="shop-item-stats">${xpLine}</div>
+          ${!unlocked ? `<div class="map-card-xp-bar"><div class="map-card-xp-fill" style="width:${xpPct}%"></div></div>` : ""}
+        `;
+
+        const btn = document.createElement("button");
+        if (equipped) {
+          btn.className = "shop-buy-btn equipped";
+          btn.textContent = "✓ ACTIVE";
+          btn.disabled = true;
+        } else if (unlocked) {
+          btn.className = "shop-buy-btn equip";
+          btn.textContent = "PLAY MAP";
+        } else if (check.reason === "locked_order") {
+          btn.className = "shop-buy-btn buy";
+          btn.textContent = `🔒 ${check.prevName}`;
+          btn.disabled = true;
+        } else if (check.reason === "need_xp") {
+          btn.className = "shop-buy-btn buy";
+          btn.textContent = `✨ ${map.xpRequired} XP`;
+          btn.disabled = true;
+        } else {
+          btn.className = "shop-buy-btn buy";
+          btn.textContent = `${currIcon} ${map.price}`;
+          if (!check.ok) btn.disabled = true;
+        }
+
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const res = shop.unlockOrSelectMap(map.id);
+          if (res.ok) {
+            if (res.action === "unlocked") {
+              audio.playPurchase();
+            } else {
+              audio.playCoin();
+            }
+            if (state.mode === "PLAYING" || state.mode === "PAUSED") {
+              // Start fresh on the newly selected biome map!
+              closeShop();
+              resetWorld(false);
+            }
+          }
+        });
+
+        row.appendChild(iconBox);
+        row.appendChild(info);
+        row.appendChild(btn);
+        shopItemsList.appendChild(row);
+      }
+      return;
+    }
 
     const items = window.SHOP_CATALOG[shop.activeTab] || [];
     for (const item of items) {
@@ -2460,10 +2784,11 @@
       iconBox.className = "shop-item-icon";
       iconBox.textContent = item.icon;
 
+      const biomeTag = item.biome ? `<span class="biome-chip">${item.biome}</span>` : "";
       const info = document.createElement("div");
       info.className = "shop-item-info";
       info.innerHTML = `
-        <div class="shop-item-name">${item.name}</div>
+        <div class="shop-item-name">${item.name}${biomeTag}</div>
         <div class="shop-item-desc">${item.desc}</div>
         <div class="shop-item-stats">${item.statsText}</div>
       `;
@@ -2478,8 +2803,8 @@
         btn.textContent = "EQUIP";
       } else {
         btn.className = "shop-buy-btn buy";
-        btn.textContent = `🪙 ${item.price}`;
-        if (coins < item.price) btn.disabled = true;
+        btn.textContent = `${currIcon} ${item.price}`;
+        if (curr < item.price) btn.disabled = true;
       }
 
       btn.addEventListener("click", (e) => {
@@ -2510,8 +2835,10 @@
   });
 
   if (btnShopHud) btnShopHud.addEventListener("click", (e) => { e.stopPropagation(); state.shopOpen ? closeShop() : openShop(); });
-  if (btnShopStart) btnShopStart.addEventListener("click", (e) => { e.stopPropagation(); openShop(); });
-  if (btnShopGameover) btnShopGameover.addEventListener("click", (e) => { e.stopPropagation(); openShop(); });
+  if (btnShopStart) btnShopStart.addEventListener("click", (e) => { e.stopPropagation(); openShop("skins"); });
+  if (btnMapsStart) btnMapsStart.addEventListener("click", (e) => { e.stopPropagation(); openShop("maps"); });
+  if (btnShopGameover) btnShopGameover.addEventListener("click", (e) => { e.stopPropagation(); openShop("skins"); });
+  if (btnMapsGameover) btnMapsGameover.addEventListener("click", (e) => { e.stopPropagation(); openShop("maps"); });
   if (btnShopClose) btnShopClose.addEventListener("click", (e) => { e.stopPropagation(); closeShop(); });
   if (shopOverlay) {
     shopOverlay.addEventListener("click", (e) => {
@@ -2547,6 +2874,11 @@
         e.preventDefault();
         state.shootHeld = true;
         if (!e.repeat) fireGun(false);
+      }
+    } else if (e.code === "KeyC") {
+      if (state.mode === "PLAYING" && !e.repeat) {
+        e.preventDefault();
+        swipeMachete();
       }
     } else if (
       e.code === "ShiftLeft" ||
@@ -2704,6 +3036,24 @@
     e.stopPropagation();
     handleHoldEnd();
   });
+
+  if (touchSliceBtn) {
+    touchSliceBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      touchSliceBtn.classList.add("active");
+      swipeMachete();
+    });
+    touchSliceBtn.addEventListener("pointerup", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      touchSliceBtn.classList.remove("active");
+    });
+    touchSliceBtn.addEventListener("pointercancel", (e) => {
+      e.stopPropagation();
+      touchSliceBtn.classList.remove("active");
+    });
+  }
 
   touchShootBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
