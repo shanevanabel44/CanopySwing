@@ -2,9 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="Canopy Swing — Swing on jungle vines, blast biome enemies, slice Swamp Monsters, fly Jetpack Ship, and unlock 4 biomes!" />
+  <meta name="theme-color" content="#0b241c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Canopy Swing — Flying Monkey</title>
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23123d27'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='40'%3E%F0%9F%90%92%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body data-biome="jungle">
   <div id="game-shell">
@@ -100,42 +105,138 @@
     <!-- Biome Toast -->
     <div id="biome-toast" class="biome-toast hidden"></div>
 
-    <!-- Title / Ready Overlay -->
-    <div id="start-overlay" class="overlay">
-      <div class="card start-card">
-        <div id="start-biome-tag" class="badge-tag">🌴 EMERALD JUNGLE</div>
-        <h1 class="game-title">Canopy <span>Swing</span></h1>
-        <p id="start-subtitle" class="subtitle">Swing across 4 unlockable biomes, earn XP, collect currency, and slice through hazards!</p>
+    <!-- Contextual Tutorial & Feature Hint Banner -->
+    <div id="tutorial-hint" class="tutorial-hint hidden" aria-live="polite">
+      <span id="tutorial-hint-icon" class="tutorial-hint-icon">🌿</span>
+      <div class="tutorial-hint-body">
+        <div id="tutorial-hint-title" class="tutorial-hint-title">HOLD SPACE TO SWING</div>
+        <div id="tutorial-hint-text" class="tutorial-hint-text">Hold to latch onto overhead vines, release to launch!</div>
+      </div>
+    </div>
 
-        <div class="how-to-play">
+    <!-- Jungle Home Page / Title Overlay -->
+    <div id="start-overlay" class="overlay home-overlay">
+      <!-- Decorative Jungle Monkeys, Bananas & Totems around the Home Page -->
+      <div class="home-decor" aria-hidden="true">
+        <div class="home-prop prop-tl">
+          <span class="prop-main">🐒</span>
+          <span class="prop-sub">🍌</span>
+        </div>
+        <div class="home-prop prop-tr">
+          <span class="prop-totem">🗿</span>
+          <span class="prop-sub">✨</span>
+        </div>
+        <div class="home-prop prop-bl">
+          <span class="prop-totem">🗿</span>
+          <span class="prop-sub">🍌</span>
+        </div>
+        <div class="home-prop prop-br">
+          <span class="prop-main">🐒</span>
+          <span class="prop-sub">🍌</span>
+        </div>
+        <span class="home-float float-1">🍌</span>
+        <span class="home-float float-2">🌴</span>
+        <span class="home-float float-3">🍌</span>
+        <span class="home-float float-4">🌿</span>
+      </div>
+
+      <div class="card start-card home-card">
+        <div class="home-vine-crown" aria-hidden="true">
+          <span>🌿</span><span>🍌</span><span>🐒</span><span>🗿</span><span>🐒</span><span>🍌</span><span>🌿</span>
+        </div>
+        <div class="home-status-pills">
+          <div id="start-biome-tag" class="badge-tag">🌴 EMERALD JUNGLE</div>
+          <div id="start-mode-tag" class="badge-tag mode-tag">🎮 CLASSIC</div>
+        </div>
+        <h1 class="game-title">Canopy <span>Swing</span></h1>
+        <p id="start-subtitle" class="subtitle">Swing through treetops, blast enemies, collect totems &amp; conquer every biome!</p>
+
+        <div class="how-to-play home-controls-box">
           <div class="instruction-row">
             <span class="keycap large">HOLD SPACE</span>
-            <span>Swing on vines — or fly Jetpack Ship after a Flight Ring!</span>
+            <span>Swing on vines — or fly Jetpack Ship!</span>
           </div>
           <div class="instruction-row">
             <span class="keycap large outline">CLICK / F · C</span>
-            <span>Shoot enemies &amp; press <strong>C</strong> to swipe your Machete!</span>
+            <span>Shoot enemies &amp; press <strong>C</strong> for Machete</span>
           </div>
           <div class="instruction-row">
             <span class="keycap large boost-cap">SHIFT</span>
-            <span>Turbo Boost · Collect currency &amp; XP to unlock new Maps!</span>
+            <span>Turbo Boost · Collect XP &amp; currency</span>
           </div>
         </div>
 
         <div class="btn-row">
-          <button id="btn-start" class="primary-btn">
-            <span>Hold SPACE or Click to Swing</span>
+          <button id="btn-start" class="primary-btn home-play-btn">
+            <span id="btn-start-label">🌴 Hold SPACE or Click to Play</span>
           </button>
-          <div class="dual-btn-row">
-            <button id="btn-maps-start" class="secondary-btn map-open-btn">
-              <span>🗺️ Map Discovery</span>
+          <div class="home-nav-row">
+            <button id="btn-maps-start" class="secondary-btn home-nav-btn map-open-btn">
+              <span class="nav-btn-icon">🗺️</span>
+              <span>Maps</span>
             </button>
-            <button id="btn-shop-start" class="secondary-btn shop-open-btn">
-              <span>🛍️ Store</span>
+            <button id="btn-shop-start" class="secondary-btn home-nav-btn shop-open-btn">
+              <span class="nav-btn-icon">🛍️</span>
+              <span>Store</span>
+            </button>
+            <button id="btn-modes-start" class="secondary-btn home-nav-btn modes-open-btn">
+              <span class="nav-btn-icon">🎮</span>
+              <span>Modes</span>
             </button>
           </div>
         </div>
-        <p class="micro-hint">Earn <strong>XP</strong> from trees &amp; enemies · Collect biome currency to buy gear &amp; maps</p>
+        <p class="micro-hint">🐒 Monkeys · 🍌 Bananas · 🗿 Totems await in the canopy</p>
+      </div>
+    </div>
+
+    <!-- Game Modes Selector Modal -->
+    <div id="modes-overlay" class="overlay hidden">
+      <div class="card modes-card">
+        <div class="shop-header">
+          <div>
+            <div class="badge-tag">🎮 CHOOSE YOUR CHALLENGE</div>
+            <h2 class="shop-title">Game Modes</h2>
+          </div>
+          <button id="btn-modes-close" class="icon-btn" aria-label="Close Game Modes">✕</button>
+        </div>
+
+        <div id="modes-list" class="modes-grid">
+          <button class="mode-option active" data-gamemode="classic">
+            <div class="mode-opt-icon">🌴</div>
+            <div class="mode-opt-info">
+              <div class="mode-opt-name">Classic</div>
+              <div class="mode-opt-desc">Vine swinging with Flight Portal Rings on your equipped biome map.</div>
+            </div>
+            <span class="mode-opt-badge">SELECTED</span>
+          </button>
+
+          <button class="mode-option" data-gamemode="swing">
+            <div class="mode-opt-icon">🌿</div>
+            <div class="mode-opt-info">
+              <div class="mode-opt-name">Swing Only</div>
+              <div class="mode-opt-desc">Pure vine swinging from start to finish — no Jetpack Flight Rings!</div>
+            </div>
+            <span class="mode-opt-badge">SELECT</span>
+          </button>
+
+          <button class="mode-option" data-gamemode="jetpack">
+            <div class="mode-opt-icon">✈️</div>
+            <div class="mode-opt-info">
+              <div class="mode-opt-name">Jetpack Only</div>
+              <div class="mode-opt-desc">Non-stop Jetpack Ship flight the entire run! Crashing ends the run.</div>
+            </div>
+            <span class="mode-opt-badge">SELECT</span>
+          </button>
+
+          <button class="mode-option" data-gamemode="endless">
+            <div class="mode-opt-icon">🌀</div>
+            <div class="mode-opt-info">
+              <div class="mode-opt-name">Endless Biomes</div>
+              <div class="mode-opt-desc">Biomes rotate every 50 poles passed with a slow-mo quake transition!</div>
+            </div>
+            <span class="mode-opt-badge">SELECT</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -146,7 +247,10 @@
         <p class="subtitle">Take a breather in the canopy.</p>
         <div class="btn-row">
           <button id="btn-resume" class="primary-btn">Resume</button>
-          <button id="btn-restart-pause" class="secondary-btn">Restart</button>
+          <div class="dual-btn-row">
+            <button id="btn-restart-pause" class="secondary-btn">Restart</button>
+            <button id="btn-home-pause" class="secondary-btn">🏠 Home</button>
+          </div>
         </div>
       </div>
     </div>
@@ -185,7 +289,8 @@
 
         <div class="btn-row">
           <button id="btn-retry" class="primary-btn">Swing Again</button>
-          <div class="dual-btn-row">
+          <div class="home-nav-row">
+            <button id="btn-home-gameover" class="secondary-btn">🏠 Home</button>
             <button id="btn-maps-gameover" class="secondary-btn map-open-btn">🗺️ Maps</button>
             <button id="btn-shop-gameover" class="secondary-btn shop-open-btn">🛍️ Store</button>
           </div>
@@ -233,9 +338,9 @@
     </div>
   </div>
 
-  <script src="audio.js?v=12"></script>
-  <script src="shop.js?v=12"></script>
-  <script src="renderer.js?v=12"></script>
-  <script src="game.js?v=12"></script>
+  <script defer src="audio.js?v=14"></script>
+  <script defer src="shop.js?v=14"></script>
+  <script defer src="renderer.js?v=14"></script>
+  <script defer src="game.js?v=14"></script>
 </body>
 </html>

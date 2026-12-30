@@ -15,6 +15,7 @@
   const TREE_WIDTH = 82;
 
   const STORAGE_BEST_KEY = "canopy_swing_best_v2";
+  const STORAGE_HINTS_KEY = "canopy_swing_hints_v2";
 
   // DOM Elements
   const canvas = document.getElementById("game-canvas");
@@ -34,7 +35,23 @@
   const controlPill = document.getElementById("control-pill");
   const controlStateText = document.getElementById("control-state-text");
   const biomeToast = document.getElementById("biome-toast");
+  const tutorialHintEl = document.getElementById("tutorial-hint");
+  const tutorialHintIcon = document.getElementById("tutorial-hint-icon");
+  const tutorialHintTitle = document.getElementById("tutorial-hint-title");
+  const tutorialHintText = document.getElementById("tutorial-hint-text");
   const startBiomeTag = document.getElementById("start-biome-tag");
+  const startModeTag = document.getElementById("start-mode-tag");
+  const btnStartLabel = document.getElementById("btn-start-label");
+
+  // Game Modes Modal DOM Elements
+  const modesOverlay = document.getElementById("modes-overlay");
+  const btnModesStart = document.getElementById("btn-modes-start");
+  const btnModesClose = document.getElementById("btn-modes-close");
+  const btnHomePause = document.getElementById("btn-home-pause");
+  const btnHomeGameover = document.getElementById("btn-home-gameover");
+  const modeOptionBtns = typeof document.querySelectorAll === "function"
+    ? Array.from(document.querySelectorAll(".mode-option"))
+    : [];
 
   // Shop & Map Discovery DOM Elements
   const shopOverlay = document.getElementById("shop-overlay");
@@ -103,10 +120,14 @@
 
   const state = {
     mode: "READY", // READY | PLAYING | PAUSED | DYING | GAMEOVER
+    gameMode: "classic", // classic | swing | jetpack | endless
     shopOpen: false,
+    modesOpen: false,
     modeBeforeShop: null,
     time: 0,
     score: 0,
+    treesPassed: 0,
+    endlessBiomeIdx: 0,
     frogsBlasted: 0,
     bananasCollected: 0,
     coinsEarnedRun: 0,
@@ -117,6 +138,14 @@
     biomeIndex: 0,
     biomeProgress: 0,
     targetBiomeProgress: 0,
+    biomeTransition: {
+      active: false,
+      timer: 0,
+      duration: 1.0,
+      swapped: false,
+      nextIdx: 0,
+      nextMap: null,
+    },
 
     cameraX: 0,
     shakeTime: 0,
@@ -223,6 +252,10 @@
       title: "",
       subtitle: "",
     },
+    hint: {
+      timer: 0,
+      key: null,
+    },
 
     nextTreeX: 560,
     nextTotemTree: 65,
@@ -244,6 +277,62 @@
     } catch {
       // ignore storage errors
     }
+  }
+
+  // --- Tutorial & Contextual Feature Hint System ---
+  function loadHintProgress() {
+    try {
+      const raw = localStorage.getItem(STORAGE_HINTS_KEY);
+      if (!raw) return { runs: 0, seen: {} };
+      const parsed = JSON.parse(raw);
+      return {
+        runs: Number.isFinite(parsed.runs) ? parsed.runs : 0,
+        seen: parsed.seen && typeof parsed.seen === "object" ? parsed.seen : {},
+      };
+    } catch {
+      return { runs: 0, seen: {} };
+    }
+  }
+
+  const hintProgress = loadHintProgress();
+  let hintProgressDirty = false;
+
+  function flushHintProgress() {
+    if (!hintProgressDirty) return;
+    hintProgressDirty = false;
+    try {
+      localStorage.setItem(STORAGE_HINTS_KEY, JSON.stringify(hintProgress));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function hideTutorialHint() {
+    state.hint.timer = 0;
+    state.hint.key = null;
+    if (tutorialHintEl) tutorialHintEl.classList.add("hidden");
+  }
+
+  function showTutorialHint(key, icon, title, text, duration = 3.8, repeatInFirstRuns = false) {
+    if (!tutorialHintEl) return;
+    const isTutorialRun = hintProgress.runs <= 2;
+    if (repeatInFirstRuns) {
+      if (!isTutorialRun && hintProgress.seen[key]) return;
+      if (state.hint.key === key && state.hint.timer > 0) return;
+    } else if (hintProgress.seen[key]) {
+      return;
+    }
+
+    if (!hintProgress.seen[key]) {
+      hintProgress.seen[key] = true;
+      hintProgressDirty = true;
+    }
+    state.hint.key = key;
+    state.hint.timer = duration;
+    if (tutorialHintIcon) tutorialHintIcon.textContent = icon;
+    if (tutorialHintTitle) tutorialHintTitle.textContent = title;
+    if (tutorialHintText) tutorialHintText.textContent = text;
+    tutorialHintEl.classList.remove("hidden");
   }
 
   function applyBiomeTheme(map) {
@@ -270,9 +359,31 @@
     }
   }
 
+  const GAME_MODE_META = {
+    classic: { tag: "🎮 CLASSIC", playLabel: "🌴 Hold SPACE or Click to Play" },
+    swing: { tag: "🌿 SWING ONLY", playLabel: "🌿 Hold SPACE or Click to Swing" },
+    jetpack: { tag: "✈️ JETPACK ONLY", playLabel: "✈️ Hold SPACE or Click to Fly" },
+    endless: { tag: "🌀 ENDLESS BIOMES", playLabel: "🌀 Hold SPACE or Click for Endless" },
+  };
+
+  function updateGameModeUI() {
+    const meta = GAME_MODE_META[state.gameMode] || GAME_MODE_META.classic;
+    if (startModeTag) startModeTag.textContent = meta.tag;
+    if (btnStartLabel) btnStartLabel.textContent = meta.playLabel;
+    modeOptionBtns.forEach((btn) => {
+      const isSelected = btn.dataset.gamemode === state.gameMode;
+      btn.classList.toggle("active", isSelected);
+      const badge = btn.querySelector(".mode-opt-badge");
+      if (badge) badge.textContent = isSelected ? "SELECTED" : "SELECT";
+    });
+  }
+
   function refreshLoadout() {
     const prevMapId = state.loadout.map ? state.loadout.map.id : "jungle";
-    const newMap = shop.getEquippedMap();
+    const newMap =
+      state.gameMode === "endless"
+        ? window.MAP_CATALOG[state.endlessBiomeIdx % window.MAP_CATALOG.length]
+        : shop.getEquippedMap();
     state.loadout = {
       map: newMap,
       skin: shop.getEquippedSkin(),
@@ -350,6 +461,8 @@
   function resetWorld(keepReady = true) {
     state.mode = keepReady ? "READY" : "PLAYING";
     state.score = 0;
+    state.treesPassed = 0;
+    state.endlessBiomeIdx = 0;
     state.frogsBlasted = 0;
     state.bananasCollected = 0;
     state.coinsEarnedRun = 0;
@@ -360,6 +473,14 @@
     state.biomeIndex = 0;
     state.biomeProgress = 0;
     state.targetBiomeProgress = 0;
+    state.biomeTransition = {
+      active: false,
+      timer: 0,
+      duration: 1.0,
+      swapped: false,
+      nextIdx: 0,
+      nextMap: null,
+    };
 
     state.cameraX = 0;
     state.shakeTime = 0;
@@ -372,7 +493,7 @@
     state.shootHudFlash = 0;
     state.slashCooldown = 0;
     state.slashHudFlash = 0;
-    state.flightMode = false;
+    state.flightMode = !keepReady && state.gameMode === "jetpack";
     state.flightTransition = {
       active: false,
       kind: "enter",
@@ -437,6 +558,7 @@
       muzzleFlash: 0,
     };
     state.totemBanner = { timer: 0, duration: 1.5, title: "", subtitle: "" };
+    hideTutorialHint();
     state.nextTreeX = 580;
     state.nextTotemTree = 30 + Math.floor(Math.random() * 21); // Random every 30-50 trees!
     state.lastGapY = 305;
@@ -457,6 +579,7 @@
     updateBoostHud(true);
     updatePowerupHud(true);
     updateFlightHud();
+    updateGameModeUI();
 
     startOverlay.classList.toggle("hidden", !keepReady);
     pauseOverlay.classList.add("hidden");
@@ -470,11 +593,39 @@
     touchSwingBtn.classList.remove("active", "flight-mode");
     touchShootBtn.classList.remove("active");
     touchBoostBtn.classList.remove("active");
-    controlStateText.textContent = "Hold: Swing";
+    controlStateText.textContent = state.flightMode ? "Hold: Fly Up" : "Hold: Swing";
+
+    if (!keepReady) {
+      hintProgress.runs += 1;
+      hintProgressDirty = true;
+      if (state.gameMode === "jetpack") {
+        showTutorialHint(
+          "jetpack_start",
+          "✈️",
+          isTouchDevice ? "HOLD LEFT TO FLY UP" : "HOLD SPACE TO FLY UP",
+          "Hold to thrust upward, release to dive — watch out for obstacles!",
+          4.0,
+          true
+        );
+      } else if (state.gameMode !== "endless") {
+        showTutorialHint(
+          "swing_basics",
+          "🌿",
+          isTouchDevice ? "HOLD LEFT TO SWING" : "HOLD SPACE TO SWING",
+          "Hold to latch onto overhead vines, release to launch forward!",
+          4.0,
+          true
+        );
+      }
+    }
   }
 
   function updateFlightHud() {
     flightBadge.classList.toggle("hidden", !state.flightMode || state.mode !== "PLAYING");
+    if (flightBadge) {
+      flightBadge.textContent =
+        state.gameMode === "jetpack" ? "✈️ JETPACK ONLY MODE" : "✈️ FLIGHT MODE · SHIELD ACTIVE";
+    }
     touchSwingBtn.classList.toggle("flight-mode", state.flightMode);
     touchSwingIcon.textContent = state.flightMode ? "✈️" : "🌿";
     touchSwingLabel.textContent = state.flightMode ? "HOLD FLY" : "HOLD SWING";
@@ -725,8 +876,8 @@
     }
 
     // Spread Flight Portal Rings further apart so Flight Mode feels special!
-    // Spawns at corridor #7, then every 10 corridors (#7, #17, #27, #37...)
-    if (state.treesSpawned === 7 || (state.treesSpawned > 7 && (state.treesSpawned - 7) % 10 === 0)) {
+    // Spawns at corridor #7, then every 10 corridors (#7, #17, #27, #37...) — disabled in Swing Only mode!
+    if (state.gameMode !== "swing" && (state.treesSpawned === 7 || (state.treesSpawned > 7 && (state.treesSpawned - 7) % 10 === 0))) {
       const ringY = frogY !== null
         ? (frogY > 330 ? Math.max(175, frogY - 125) : Math.min(GROUND_Y - 150, frogY + 125))
         : gapY;
@@ -816,8 +967,11 @@
 
   function startGame(grabImmediately) {
     if (state.mode === "READY") {
+      state.treesPassed = 0;
+      state.endlessBiomeIdx = 0;
       refreshLoadout();
       state.monkey.armorShields = state.loadout.stats.maxShields;
+      state.flightMode = state.gameMode === "jetpack";
       state.mode = "PLAYING";
       startOverlay.classList.add("hidden");
       scoreDisplay.classList.remove("hidden");
@@ -831,17 +985,51 @@
       audio.ensureContext();
 
       state.monkey.vx = getBaseSpeed();
-      if (grabImmediately) {
-        state.monkey.vy = 20;
-        attachVine();
+      hintProgress.runs += 1;
+      hintProgressDirty = true;
+      if (state.gameMode === "jetpack") {
+        state.monkey.vy = grabImmediately ? -110 : -70;
+        showTutorialHint(
+          "jetpack_start",
+          "✈️",
+          isTouchDevice ? "HOLD LEFT TO FLY UP" : "HOLD SPACE TO FLY UP",
+          "Hold to thrust upward, release to dive — stay clear of obstacles!",
+          4.0,
+          true
+        );
       } else {
-        // Gentle opening hop when started from button click
-        state.monkey.vy = -210;
+        if (grabImmediately) {
+          state.monkey.vy = 20;
+          attachVine();
+        } else {
+          // Gentle opening hop when started from button click
+          state.monkey.vy = -210;
+        }
+        if (state.gameMode === "endless") {
+          showTutorialHint(
+            "endless_intro",
+            "🌀",
+            "ENDLESS BIOMES",
+            "Biomes rotate every 50 poles passed with a slow-mo quake!",
+            4.0,
+            false
+          );
+        } else {
+          showTutorialHint(
+            "swing_basics",
+            "🌿",
+            isTouchDevice ? "HOLD LEFT TO SWING" : "HOLD SPACE TO SWING",
+            "Hold to latch onto overhead vines, release to launch forward!",
+            4.0,
+            true
+          );
+        }
       }
     }
   }
 
   function enterFlightMode() {
+    if (state.gameMode === "swing") return;
     // If already in Flight Mode, instant turbo refuel without slowing down
     if (state.flightMode) {
       state.boost.ringTimer = Math.max(state.boost.ringTimer, 0.9);
@@ -897,6 +1085,15 @@
     audio.playFlightEnter();
     spawnBoostBurst(state.monkey.x, state.monkey.y, 24);
     addPopup(state.monkey.x, state.monkey.y - 36, "✈️ FLIGHT MODE!", "#74f7ff", 24);
+    showTutorialHint(
+      "flight_mode_tip",
+      "✈️",
+      "JETPACK FLIGHT MODE!",
+      isTouchDevice
+        ? "Hold LEFT to rise, release to drop — crashing returns you to vines!"
+        : "Hold SPACE to rise, release to drop — crashing returns you to vines!",
+      4.2
+    );
   }
 
   function ejectFromFlightMode(crashContext = "tree") {
@@ -1675,8 +1872,8 @@
     // 20-Second Totem Invincibility OR Post-eject grace shield blocks all damage!
     if (state.powerups.invincible > 0 || state.monkey.invulnTimer > 0) return;
 
-    // In Jetpack / GD-Ship Flight Mode, crashing ejects you safely back to Vine Swinging!
-    if (state.flightMode) {
+    // In Jetpack / GD-Ship Flight Mode, crashing ejects you safely back to Vine Swinging (except in Jetpack Only mode!)
+    if (state.flightMode && state.gameMode !== "jetpack") {
       ejectFromFlightMode(crashContext);
       return;
     }
@@ -1737,6 +1934,8 @@
     btnPause.classList.add("hidden");
 
     shop.flushSave();
+    flushHintProgress();
+    hideTutorialHint();
     if (state.score > bestScore) {
       bestScore = state.score;
       state.isNewBest = true;
@@ -1913,6 +2112,49 @@
     const v = state.vine;
     const baseSpeed = getBaseSpeed();
 
+    // Handle 1.0-second Slow-Mo + Camera Shake Biome Rotation in Endless Mode!
+    if (state.biomeTransition.active) {
+      state.biomeTransition.timer -= dt;
+      const progress = 1 - Math.max(0, state.biomeTransition.timer) / state.biomeTransition.duration;
+      let timeScale = 0.24;
+      if (progress < 0.2) {
+        const k = progress / 0.2;
+        timeScale = 1.0 - 0.76 * (k * k * (3 - 2 * k));
+      } else if (progress > 0.72) {
+        const k = (progress - 0.72) / 0.28;
+        timeScale = 0.24 + 0.76 * (k * k * (3 - 2 * k));
+      }
+      // Keep camera shaking & monkey protected during the 1-second biome quake
+      state.shakeTime = Math.max(state.shakeTime, 0.24);
+      m.invulnTimer = Math.max(m.invulnTimer, 0.45);
+
+      if (progress >= 0.45 && !state.biomeTransition.swapped) {
+        state.biomeTransition.swapped = true;
+        state.endlessBiomeIdx = state.biomeTransition.nextIdx;
+        const nextMap = state.biomeTransition.nextMap;
+        state.loadout.map = nextMap;
+        applyBiomeTheme(nextMap);
+        state.flashAlpha = 0.52;
+        if (nextMap.id !== "swamp") {
+          state.swampVines = [];
+        }
+        spawnBoostBurst(m.x, m.y, 18);
+        state.totemBanner = {
+          timer: 1.65,
+          duration: 1.65,
+          title: `${nextMap.icon} ${nextMap.name.toUpperCase()}!`,
+          subtitle: `Pole ${state.treesPassed} · Next biome in 50 poles`,
+        };
+        audio.playFlightEnter();
+      }
+
+      if (state.biomeTransition.timer <= 0) {
+        state.biomeTransition.active = false;
+        state.biomeTransition.timer = 0;
+      }
+      dt = dt * timeScale;
+    }
+
     // Handle 2.0-second Slow-Down -> Resume-Speed Flight Transformation Buffer!
     let simDt = dt;
     if (state.flightTransition.active) {
@@ -1956,6 +2198,31 @@
     if (m.slashTimer > 0) m.slashTimer = Math.max(0, m.slashTimer - dt);
     if (m.invulnTimer > 0) m.invulnTimer = Math.max(0, m.invulnTimer - dt);
     if (state.totemBanner.timer > 0) state.totemBanner.timer = Math.max(0, state.totemBanner.timer - dt);
+    if (state.hint.timer > 0) {
+      state.hint.timer = Math.max(0, state.hint.timer - dt);
+      if (state.hint.timer === 0) hideTutorialHint();
+    }
+    // Contextual first-time / early-run hints for Speed Boost & Full-Auto SMG
+    if (state.boost.charge >= 55 && !state.boost.active && state.score >= 3 && !hintProgress.seen.boost_tip) {
+      showTutorialHint(
+        "boost_tip",
+        "⚡",
+        isTouchDevice ? "TAP BOOST FOR TURBO!" : "PRESS SHIFT TO BOOST!",
+        "Blast forward at high speed and smash straight through obstacles!",
+        4.0
+      );
+    } else if (
+      (state.loadout.gun.stats.autoFire || state.powerups.fullAuto > 0) &&
+      !hintProgress.seen.full_auto_tip
+    ) {
+      showTutorialHint(
+        "full_auto_tip",
+        "🔥",
+        "FULL-AUTO UNLOCKED!",
+        isTouchDevice ? "Hold SHOOT to spray rapid-fire shots!" : "Hold F or Click to fire full-auto!",
+        3.8
+      );
+    }
     if (state.shootHudFlash > 0) {
       state.shootHudFlash = Math.max(0, state.shootHudFlash - dt);
       if (state.shootHudFlash === 0) controlPill.classList.remove("shooting");
@@ -2268,9 +2535,32 @@
       // Score increment + XP earned when monkey clears tree center!
       if (!tree.passed && m.x > tree.x + tree.width * 0.5) {
         tree.passed = true;
+        state.treesPassed += 1;
         audio.playScore(state.score + 1);
         const xpGained = awardXP(5);
         addScore(1, m.x + 12, m.y - 34, `+1 · +${xpGained} XP`, "#d9b8ff");
+
+        // Endless Mode: rotate to the next biome every 50 poles passed with 1s slow-mo + camera shake!
+        if (
+          state.gameMode === "endless" &&
+          state.treesPassed > 0 &&
+          state.treesPassed % 50 === 0 &&
+          !state.biomeTransition.active
+        ) {
+          const nextIdx = (state.endlessBiomeIdx + 1) % window.MAP_CATALOG.length;
+          const nextMap = window.MAP_CATALOG[nextIdx];
+          state.biomeTransition = {
+            active: true,
+            timer: 1.0,
+            duration: 1.0,
+            swapped: false,
+            nextIdx,
+            nextMap,
+          };
+          state.shakeTime = 0.28;
+          audio.playFlightTransform();
+          addPopup(m.x, m.y - 44, "🌀 BIOME SHIFT!", "#74f7ff", 24);
+        }
       }
     }
 
@@ -2294,6 +2584,13 @@
         if (!sv.erupted) {
           sv.erupted = true;
           spawnLeafBurst(sv.x, GROUND_Y - 10, 8, false);
+          showTutorialHint(
+            "swamp_machete",
+            "🔪",
+            isTouchDevice ? "TAP SLICE FOR MACHETE!" : "PRESS C TO SLICE VINES!",
+            "A Swamp Monster is lunging — swipe your Machete to chop its vine arm!",
+            4.5
+          );
         }
         // Surge upward out of the floor!
         sv.rise = Math.min(1, (sv.rise || 0) + dt * 2.8);
@@ -2335,6 +2632,15 @@
     // Update Flight / Boost Portal Rings
     for (const ring of state.speedRings) {
       if (ring.triggered) continue;
+      if (!hintProgress.seen.flight_ring && ring.x - m.x < 480 && ring.x - m.x > 80) {
+        showTutorialHint(
+          "flight_ring",
+          "🌀",
+          "FLIGHT PORTAL AHEAD!",
+          "Swing through the glowing ring to enter Jetpack Ship Flight Mode!",
+          4.0
+        );
+      }
       const dx = (m.x - ring.x) / (ring.radius * 0.72);
       const dy = (m.y - ring.y) / (ring.radius * 1.08);
       if (dx * dx + dy * dy <= 1) {
@@ -2359,6 +2665,15 @@
     // Check Legendary Golden Totem Pickups!
     for (const totem of state.totems) {
       if (totem.collected) continue;
+      if (!hintProgress.seen.powerup_totem && totem.x - m.x < 480 && totem.x - m.x > 60) {
+        showTutorialHint(
+          "powerup_totem",
+          "🗿",
+          "POWER-UP TOTEM AHEAD!",
+          "Grab it for a random power: Full-Auto, Auto-Aim, Shield, Invincible, or Sidekick!",
+          4.4
+        );
+      }
       if (Math.hypot(m.x - totem.x, m.y - totem.y) < MONKEY_RADIUS + 26) {
         totem.collected = true;
         activateRandomTotemPowerup(totem.x, totem.y);
@@ -2375,6 +2690,17 @@
         frog.y = frog.baseY - cycle * frog.amp;
       } else {
         frog.y = frog.baseY + Math.sin(state.time * frog.speed + frog.phase) * frog.amp;
+      }
+
+      // Contextual hint the first time an enemy appears ahead!
+      if (!hintProgress.seen.shoot_enemy && frog.x - m.x < 460 && frog.x - m.x > 60) {
+        showTutorialHint(
+          "shoot_enemy",
+          "🔫",
+          isTouchDevice ? "TAP SHOOT AT ENEMIES!" : "CLICK OR PRESS F TO SHOOT!",
+          "Blast enemies for +1 score, bonus XP & Boost energy!",
+          4.0
+        );
       }
 
       // Spitter frog telegraphs & spits a slow venom orb when monkey approaches
@@ -2589,6 +2915,7 @@
 
   // --- Input Handling (Spacebar Hold/Release + Mouse/Touch Hold/Release) ---
   function handleHoldStart(fromCanvasOrKey = true) {
+    if (state.shopOpen || state.modesOpen) return;
     audio.ensureContext();
     state.inputHeld = true;
     state.waitingForRelease = false;
@@ -2601,7 +2928,7 @@
 
     if (state.mode === "GAMEOVER") {
       resetWorld(false);
-      attachVine();
+      if (!state.flightMode) attachVine();
       return;
     }
 
@@ -2834,11 +3161,54 @@
     });
   });
 
-  if (btnShopHud) btnShopHud.addEventListener("click", (e) => { e.stopPropagation(); state.shopOpen ? closeShop() : openShop(); });
-  if (btnShopStart) btnShopStart.addEventListener("click", (e) => { e.stopPropagation(); openShop("skins"); });
-  if (btnMapsStart) btnMapsStart.addEventListener("click", (e) => { e.stopPropagation(); openShop("maps"); });
-  if (btnShopGameover) btnShopGameover.addEventListener("click", (e) => { e.stopPropagation(); openShop("skins"); });
-  if (btnMapsGameover) btnMapsGameover.addEventListener("click", (e) => { e.stopPropagation(); openShop("maps"); });
+  function openModes() {
+    if (state.shopOpen) closeShop();
+    state.modesOpen = true;
+    updateGameModeUI();
+    if (modesOverlay) modesOverlay.classList.remove("hidden");
+  }
+
+  function closeModes() {
+    if (!state.modesOpen) return;
+    state.modesOpen = false;
+    if (modesOverlay) modesOverlay.classList.add("hidden");
+  }
+
+  function goHome() {
+    closeShop();
+    closeModes();
+    shop.flushSave();
+    resetWorld(true);
+  }
+
+  if (btnModesStart) btnModesStart.addEventListener("click", (e) => { e.stopPropagation(); openModes(); });
+  if (btnModesClose) btnModesClose.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); });
+  if (btnHomePause) btnHomePause.addEventListener("click", (e) => { e.stopPropagation(); goHome(); });
+  if (btnHomeGameover) btnHomeGameover.addEventListener("click", (e) => { e.stopPropagation(); goHome(); });
+  if (modesOverlay) {
+    modesOverlay.addEventListener("click", (e) => {
+      if (e.target === modesOverlay) closeModes();
+    });
+  }
+  modeOptionBtns.forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const picked = btn.dataset.gamemode;
+      if (!picked || !GAME_MODE_META[picked]) return;
+      state.gameMode = picked;
+      state.endlessBiomeIdx = 0;
+      refreshLoadout();
+      updateGameModeUI();
+      audio.playCoin();
+      closeModes();
+    });
+  });
+
+  if (btnShopHud) btnShopHud.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); state.shopOpen ? closeShop() : openShop(); });
+  if (btnShopStart) btnShopStart.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("skins"); });
+  if (btnMapsStart) btnMapsStart.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("maps"); });
+  if (btnShopGameover) btnShopGameover.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("skins"); });
+  if (btnMapsGameover) btnMapsGameover.addEventListener("click", (e) => { e.stopPropagation(); closeModes(); openShop("maps"); });
   if (btnShopClose) btnShopClose.addEventListener("click", (e) => { e.stopPropagation(); closeShop(); });
   if (shopOverlay) {
     shopOverlay.addEventListener("click", (e) => {
@@ -2847,6 +3217,13 @@
   }
 
   window.addEventListener("keydown", (e) => {
+    if (state.modesOpen) {
+      if (e.code === "Escape") {
+        e.preventDefault();
+        closeModes();
+      }
+      return;
+    }
     if (state.shopOpen) {
       if (e.code === "Escape" || e.code === "KeyS") {
         e.preventDefault();
@@ -3010,6 +3387,7 @@
 
   window.addEventListener("blur", () => {
     shop.flushSave();
+    flushHintProgress();
     canvasSwingPointerId = null;
     canvasShootPointerId = null;
     state.shootHeld = false;
@@ -3019,6 +3397,7 @@
 
   window.addEventListener("pagehide", () => {
     shop.flushSave();
+    flushHintProgress();
   });
 
   // Dedicated Mobile Multi-Touch Pad Listeners
