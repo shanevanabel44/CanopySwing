@@ -546,6 +546,19 @@ class CanopyShop {
     return { ok: true, prestige: nextPrestige, mult: this.getPrestigeMult() };
   }
 
+  hardReset() {
+    this.data = this._defaultData();
+    this.activeTab = "maps";
+    try {
+      localStorage.removeItem(STORAGE_SHOP_KEY);
+      localStorage.removeItem("canopy_swing_shop_v1");
+    } catch {
+      // ignore storage errors
+    }
+    this._save();
+    if (this.onChange) this.onChange();
+  }
+
   addCurrency(amount, deferSave = false) {
     const gained = Math.max(0, Math.round(amount));
     if (gained <= 0) return 0;

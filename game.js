@@ -50,6 +50,7 @@
   // Prestige Modal DOM Elements
   const prestigeOverlay = document.getElementById("prestige-overlay");
   const btnPrestigeStart = document.getElementById("btn-prestige-start");
+  const btnHardReset = document.getElementById("btn-hard-reset");
   const btnPrestigeClose = document.getElementById("btn-prestige-close");
   const prestigeLevelVal = document.getElementById("prestige-level-val");
   const prestigeMultVal = document.getElementById("prestige-mult-val");
@@ -3309,6 +3310,68 @@
   }
 
   if (btnPrestigeStart) btnPrestigeStart.addEventListener("click", (e) => { e.stopPropagation(); openPrestige(); });
+
+  // Home Page Top-Right Hard Reset Button (2-click safety confirmation — wipes EVERYTHING!)
+  let hardResetConfirm = false;
+  let hardResetTimer = null;
+
+  function resetHardResetButton() {
+    hardResetConfirm = false;
+    if (hardResetTimer) {
+      clearTimeout(hardResetTimer);
+      hardResetTimer = null;
+    }
+    if (btnHardReset) {
+      btnHardReset.classList.remove("confirming");
+      btnHardReset.textContent = "🔄 Hard Reset";
+    }
+  }
+
+  function performHardReset() {
+    resetHardResetButton();
+    closeShop();
+    closeModes();
+    closePrestige();
+
+    // Wipe shop, maps, gear, Prestige, best score, and tutorial hints!
+    shop.hardReset();
+    bestScore = 0;
+    try {
+      localStorage.removeItem(STORAGE_BEST_KEY);
+      localStorage.removeItem("canopy_swing_best_v1");
+      localStorage.removeItem(STORAGE_HINTS_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    saveBestScore(0);
+    hintProgress.runs = 0;
+    hintProgress.seen = {};
+    hintProgressDirty = false;
+
+    state.gameMode = "classic";
+    resetWorld(true);
+    audio.playBonk();
+    showBiomeToast("🔄 GAME HARD RESET");
+  }
+
+  if (btnHardReset) {
+    btnHardReset.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+    });
+    btnHardReset.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!hardResetConfirm) {
+        hardResetConfirm = true;
+        btnHardReset.classList.add("confirming");
+        btnHardReset.textContent = "⚠️ Confirm Full Wipe?";
+        audio.playCoin();
+        if (hardResetTimer) clearTimeout(hardResetTimer);
+        hardResetTimer = setTimeout(resetHardResetButton, 4000);
+        return;
+      }
+      performHardReset();
+    });
+  }
   if (btnPrestigeClose) btnPrestigeClose.addEventListener("click", (e) => { e.stopPropagation(); closePrestige(); });
   if (prestigeOverlay) {
     prestigeOverlay.addEventListener("click", (e) => {
